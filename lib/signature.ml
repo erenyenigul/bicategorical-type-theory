@@ -1,6 +1,6 @@
 
 type entry =
-  | Substitution of (Syntax.ty * Syntax.ty)
+  | Substitution of (Syntax.context * Syntax.context)
   | SubstitutionReduction of (Syntax.substitution * Syntax.substitution)
   | Term of (Syntax.term * Syntax.term)
   | TermReduction of (Syntax.term * Syntax.term)
