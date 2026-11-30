@@ -65,7 +65,7 @@ let print_details lines = List.iter (fun l -> Printf.printf "         %s\n" l) l
 
 let run_test (t : test) : result =
   let outcome =
-    match Check.check t.judgement with
+    match Check.check [] t.judgement with
     | Success -> Ok ()
     | Failure err -> Error (Errors.string_of_type_error err)
     | exception e -> Error ("exception " ^ Printexc.to_string e)
@@ -259,6 +259,10 @@ let fig_3_4 =
   let ext_tm (x : term) : substitution = ExtendConTm x in
   let ext_red (x : term_reduction) : substitution_reduction = ExtendConRed x in
   let pi ty : substitution = Weaken (gamma, ty) in
+  (* generators on the wires π_S and π_T, used by the tests at cuts *)
+  let nu = sr_var "nu" (pi ty_s) (pi ty_s) in
+  let nu2 = sr_var "nu2" (pi ty_s) (pi ty_s) in
+  let mu = sr_var "mu" (pi ty_t) (pi ty_t) in
   [
     accept "extend-con-Ty: Γ.T ctx" (Context (Extend (ty_t, gamma)));
     accept "extend-con-Ty: π_{Γ.T} : Γ" (Substitution (pi ty_t));
@@ -328,6 +332,54 @@ let fig_3_4 =
       (let mu = sr_var "mu" (pi ty_t) (pi ty_t) in
        SubstitutionReductionEquality
          (sr_comp (sr_lw (ext_tm t) mu) (sr_rw (ext_red rho) (pi ty_t)), sr_lw (ext_tm t') mu));
+    (* Cuts: two diagrams are composed, and one ends in a seam Γ.t π_T while
+       the other starts with the single wire π_S (equal 1-cells, different
+       words). ν : π_S ⇝ π_S. *)
+    accept "(Γ.ρ ▷ π) • ν ≡ ν (cut: seam above, π_S below)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_rw (ext_red rho) (pi ty_t)) nu, nu));
+    accept "ν • (Γ.ρ ▷ π) ≡ ν (cut: π_S above, seam below)"
+      (SubstitutionReductionEquality
+         (sr_comp nu (sr_rw (ext_red rho) (pi ty_t)), nu));
+    accept "(Γ.ρ ▷ π) • ν • (Γ.ρ' ▷ π) ≡ ν (both cuts)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp (sr_rw (ext_red rho) (pi ty_t)) nu) (sr_rw (ext_red rho') (pi ty_t)), nu));
+    accept "ν • (Γ.ρ ▷ π) • ν ≡ ν • ν"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp nu (sr_rw (ext_red rho) (pi ty_t))) nu, sr_comp nu nu));
+    accept "(ν • (Γ.t ◁ μ)) • (Γ.ρ ▷ π) ≡ ν • (Γ.t' ◁ μ)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp nu (sr_lw (ext_tm t) mu)) (sr_rw (ext_red rho) (pi ty_t)),
+          sr_comp nu (sr_lw (ext_tm t') mu)));
+    accept "ν • (Γ.t ◁ μ) • (Γ.ρ ▷ π) • (Γ.ρ' ▷ π) ≡ ν • (Γ.t'' ◁ μ)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp (sr_comp nu (sr_lw (ext_tm t) mu)) (sr_rw (ext_red rho) (pi ty_t)))
+            (sr_rw (ext_red rho') (pi ty_t)),
+          sr_comp nu (sr_lw (ext_tm t'') mu)));
+    accept "((Γ.t ◁ μ) • (Γ.ρ ▷ π)) • ν ≡ (Γ.t' ◁ μ) • ν"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp (sr_lw (ext_tm t) mu) (sr_rw (ext_red rho) (pi ty_t))) nu,
+          sr_comp (sr_lw (ext_tm t') mu) nu));
+    accept "((Γ.t ◁ μ) • ν) • (Γ.t ◁ μ) ≡ (Γ.t ◁ μ) • (ν • (Γ.t ◁ μ)) (associativity across cuts)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp (sr_lw (ext_tm t) mu) nu) (sr_lw (ext_tm t) mu),
+          sr_comp (sr_lw (ext_tm t) mu) (sr_comp nu (sr_lw (ext_tm t) mu))));
+    accept "1_{π_S} • (Γ.t ◁ μ) ≡ Γ.t ◁ μ (identity at a cut)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_id (pi ty_s)) (sr_lw (ext_tm t) mu), sr_lw (ext_tm t) mu));
+    accept "(Γ.t ◁ μ) • 1_{π_S} ≡ Γ.t ◁ μ (identity at a cut)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_lw (ext_tm t) mu) (sr_id (pi ty_s)), sr_lw (ext_tm t) mu));
+    accept "ν • (Γ.t' ◁ κ) ≡ ν • (Γ.t ◁ κ) • (Γ.ρ ▷ u) (κ : π ⇝ u, cut then seam)"
+      (let u = s_var "u" (Extend (ty_t, gamma)) gamma in
+       let kappa = sr_var "kappa" (pi ty_t) u in
+       SubstitutionReductionEquality
+         (sr_comp nu (sr_lw (ext_tm t') kappa),
+          sr_comp nu (sr_comp (sr_lw (ext_tm t) kappa) (sr_rw (ext_red rho) u))));
+    accept "(Γ.ρ ▷ π) • ν • (Γ.t' ◁ μ) ≡ ν • (Γ.t' ◁ μ) (a cut on each side of ν)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp (sr_rw (ext_red rho) (pi ty_t)) nu) (sr_lw (ext_tm t') mu),
+          sr_comp nu (sr_lw (ext_tm t') mu)));
     (* negative *)
     reject "Γ.t ◁ μ ≢ Γ.t' ◁ μ when no reduction t ⇝ t' occurs"
       (let mu = sr_var "mu" (pi ty_t) (pi ty_t) in
@@ -347,6 +399,25 @@ let fig_3_4 =
        let w = s_var "w" ctx_s ctx_t in
        let theta = sr_var "theta" (ext_tm t) w and theta2 = sr_var "theta2" (ext_tm t) w in
        SubstitutionReductionEquality (sr_rw theta (pi ty_t), sr_rw theta2 (pi ty_t)));
+    reject "ν • (Γ.t ◁ μ) ≢ ν • (Γ.t' ◁ μ) when no reduction t ⇝ t' occurs (cut: π_S above, seam below)"
+      (SubstitutionReductionEquality
+         (sr_comp nu (sr_lw (ext_tm t) mu), sr_comp nu (sr_lw (ext_tm t') mu)));
+    reject "(Γ.t ◁ μ) • ν ≢ (Γ.t' ◁ μ) • ν when no reduction t ⇝ t' occurs (cut: seam above, π_S below)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_lw (ext_tm t) mu) nu, sr_comp (sr_lw (ext_tm t') mu) nu));
+    reject "ν • (Γ.ρ ▷ π) ≢ ν₂ (distinct generators at a cut)"
+      (SubstitutionReductionEquality (sr_comp nu (sr_rw (ext_red rho) (pi ty_t)), nu2));
+    reject "(Γ.ρ ▷ π) • ν ≢ ν₂ (distinct generators at a cut)"
+      (SubstitutionReductionEquality (sr_comp (sr_rw (ext_red rho) (pi ty_t)) nu, nu2));
+    reject "ν • (Γ.ρ ▷ π) • ν ≢ ν (one box against two)"
+      (SubstitutionReductionEquality
+         (sr_comp (sr_comp nu (sr_rw (ext_red rho) (pi ty_t))) nu, nu));
+    reject "(Γ.ρ ▷ π) • ν ≢ ν • ν (one box against two)"
+      (SubstitutionReductionEquality (sr_comp (sr_rw (ext_red rho) (pi ty_t)) nu, sr_comp nu nu));
+    reject "(Γ.t ◁ κ) • ν is ill-typed (κ ends on u, ν starts on π_S)"
+      (let u = s_var "u" (Extend (ty_t, gamma)) gamma in
+       let kappa = sr_var "kappa" (pi ty_t) u in
+       SubstitutionReduction (sr_comp (sr_lw (ext_tm t) kappa) nu));
     reject "extension by a type from another context" (Context (Extend (ty_t, delta)));
     reject "(Γ.t) π_{Γ.T} ≢ π_{Γ.T}" (SubstitutionEquality (s_comp (ext_tm t) (pi ty_t), pi ty_t));
   ]

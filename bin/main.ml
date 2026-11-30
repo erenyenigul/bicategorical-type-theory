@@ -12,7 +12,7 @@ let sub_red1 : substitution_reduction =
   (Var ("rho", (sub1 : substitution), (sub2 : substitution)) : substitution_reduction)
 
 let () =
-    let result = Check.check (SubstitutionReductionEquality (sub_red1, sub_red1)) in
+    let result = Check.check Signature.empty (SubstitutionReductionEquality (sub_red1, sub_red1)) in
     match result with
     | Success -> print_endline "Substitution reduction check passed."
     | Failure (err) ->
