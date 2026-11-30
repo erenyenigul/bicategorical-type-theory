@@ -2,11 +2,12 @@ open Syntax
 open Nf
 open Subst
 open Interchange
+open Signature
 
 (* X declared in Γ₀ is X[1_Γ₀]: the identity records Γ₀. *)
-let rec normalize_ty: ty -> nf_ty = function
-  | BaseTy (x, ctx) -> NfBaseTy (x, identity_substitution (normalize_context ctx))
-  | SubTy (t, sub) ->  subst_nf_ty (normalize_ty t) (normalize_substitution sub)
+let rec normalize_ty (sgn: signature) : ty -> nf_ty = function
+  | BaseTy x -> NfBaseTy (x, identity_substitution (normalize_context sgn (lookup_type sgn x)))
+  | SubTy (t, sub) ->  subst_nf_ty (normalize_ty sgn t) (normalize_substitution sgn sub)
 
 and subst_nf_term_gen (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen = 
   if is_id_substitution sub then gen
@@ -90,16 +91,17 @@ and compose_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term =
       gens = combine_maps (List.rev nf_term1.gens) nf_term2.gens
     }
 
-and normalize_term : term -> nf_term = function
+and normalize_term (sgn: signature) : term -> nf_term = function
   | Id (ctx, ty) -> 
-    let nf_ctx = normalize_context ctx in
-    let nf_ty = normalize_ty ty in
+    let nf_ctx = normalize_context sgn ctx in
+    let nf_ty = normalize_ty sgn ty in
     identity_term nf_ctx nf_ty
 
-  | Var (s, ctx, ty1, ty2) ->
-    let nf_ctx = normalize_context ctx in
-    let nf_ty1 = normalize_ty ty1 in
-    let nf_ty2 = normalize_ty ty2 in
+  | Var s ->
+    let (ctx, ty1, ty2) = lookup_term sgn s in
+    let nf_ctx = normalize_context sgn ctx in
+    let nf_ty1 = normalize_ty sgn ty1 in
+    let nf_ty2 = normalize_ty sgn ty2 in
     { 
       context = nf_ctx; 
       domain = nf_ty1; codomain = nf_ty2; 
@@ -111,20 +113,20 @@ and normalize_term : term -> nf_term = function
       }] 
     }
   | Compose (t1, t2) ->
-    let nf_term1 = normalize_term t1 in
-    let nf_term2 = normalize_term t2 in
+    let nf_term1 = normalize_term sgn t1 in
+    let nf_term2 = normalize_term sgn t2 in
     
     compose_nf_term nf_term1 nf_term2
 
   | SubTm (t, sub) ->
-    let nf_t = normalize_term t in
-    let nf_sub = normalize_substitution sub in
+    let nf_t = normalize_term sgn t in
+    let nf_sub = normalize_substitution sgn sub in
     subst_nf_term nf_t nf_sub
   | Map (SubTy (ty, s), red) ->
-    normalize_term (Map (ty, RightWhisker (red, s))) (* map-rwhisker *) 
+    normalize_term sgn (Map (ty, RightWhisker (red, s))) (* map-rwhisker *) 
   | Map (ty, red) -> 
-    let nf_ty = normalize_ty ty in
-    let nf_red = normalize_substitution_reduction red in
+    let nf_ty = normalize_ty sgn ty in
+    let nf_red = normalize_substitution_reduction sgn red in
     
     (* the diagram's words are raw; the types T[s], T[s'] need them cancelled *)
     let domain = subst_nf_ty nf_ty (cancel_nf_substitution nf_red.domain) in
@@ -146,9 +148,9 @@ and normalize_term : term -> nf_term = function
         }]
       }
 
-and normalize_context (ctx: context) : nf_context = match ctx with
+and normalize_context (sgn: signature) (ctx: context) : nf_context = match ctx with
   | Nil -> []
-  | Extend (t, ctx') -> (normalize_ty t) :: normalize_context ctx'
+  | Extend (t, ctx') -> (normalize_ty sgn t) :: normalize_context sgn ctx'
 
 and extend_con_nf_term (nf_tm: nf_term) : nf_substitution = 
     {
@@ -162,14 +164,15 @@ and extend_con_nf_term (nf_tm: nf_term) : nf_substitution =
         }) nf_tm.gens
     }
 
-and normalize_substitution ?(cancel = true) (sub: substitution) : nf_substitution = match sub with
+and normalize_substitution ?(cancel = true) (sgn: signature) (sub: substitution) : nf_substitution = match sub with
   | Id ctx -> 
-    let nf_ctx = normalize_context ctx in
+    let nf_ctx = normalize_context sgn ctx in
     identity_substitution nf_ctx
 
-  | Var (s, ctx1, ctx2) ->
-    let nf_ctx1 = normalize_context ctx1 in
-    let nf_ctx2 = normalize_context ctx2 in
+  | Var s ->
+    let (ctx1, ctx2) = lookup_substitution sgn s in
+    let nf_ctx1 = normalize_context sgn ctx1 in
+    let nf_ctx2 = normalize_context sgn ctx2 in
     { 
       domain = nf_ctx1; codomain = nf_ctx2; 
       gens = [
@@ -178,13 +181,13 @@ and normalize_substitution ?(cancel = true) (sub: substitution) : nf_substitutio
     }
 
   | Compose (sub1, sub2) ->
-    let nf_sub1 = normalize_substitution ~cancel sub1 in
-    let nf_sub2 = normalize_substitution ~cancel sub2 in
+    let nf_sub1 = normalize_substitution ~cancel sgn sub1 in
+    let nf_sub2 = normalize_substitution ~cancel sgn sub2 in
     compose_nf_substitution ~cancel nf_sub1 nf_sub2
 
   | Weaken (ctx, ty) ->
-    let nf_ctx = normalize_context ctx in
-    let nf_ty = normalize_ty ty in
+    let nf_ctx = normalize_context sgn ctx in
+    let nf_ty = normalize_ty sgn ty in
     let nf_ctx' = nf_ty :: nf_ctx in
 
     {
@@ -195,7 +198,7 @@ and normalize_substitution ?(cancel = true) (sub: substitution) : nf_substitutio
       ];
     }
   | ExtendConTm tm -> 
-    let nf_tm = normalize_term tm in
+    let nf_tm = normalize_term sgn tm in
  
     extend_con_nf_term nf_tm
 
@@ -211,15 +214,16 @@ and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_s
       { slice with offset = slice.offset + shift }) nf_red.slices }
 
 (* Wires are raw words (~cancel:false), see compose_nf_substitution. *)
-and diagram_of_substitution_reduction : substitution_reduction -> nf_substitution_reduction = function
+and diagram_of_substitution_reduction (sgn: signature) : substitution_reduction -> nf_substitution_reduction = function
     | Id sub ->
-      let nf_sub = normalize_substitution ~cancel:false sub in
+      let nf_sub = normalize_substitution ~cancel:false sgn sub in
 
       identity_substitution_reduction nf_sub
 
-    | Var (s, sub1, sub2) ->
-      let nf_sub1 = normalize_substitution ~cancel:false sub1 in
-      let nf_sub2 = normalize_substitution ~cancel:false sub2 in
+    | Var s ->
+      let (sub1, sub2) = lookup_substitution_reduction sgn s in
+      let nf_sub1 = normalize_substitution ~cancel:false sgn sub1 in
+      let nf_sub2 = normalize_substitution ~cancel:false sgn sub2 in
 
       {
         domain = nf_sub1;
@@ -234,8 +238,8 @@ and diagram_of_substitution_reduction : substitution_reduction -> nf_substitutio
       }
 
     | Compose (red1, red2) ->
-      let nf_red1 = diagram_of_substitution_reduction red1 in
-      let nf_red2 = diagram_of_substitution_reduction red2 in
+      let nf_red1 = diagram_of_substitution_reduction sgn red1 in
+      let nf_red2 = diagram_of_substitution_reduction sgn red2 in
 
       {
         domain = nf_red1.domain;
@@ -244,22 +248,22 @@ and diagram_of_substitution_reduction : substitution_reduction -> nf_substitutio
 
     | LeftWhisker (sub, red) ->
       (* s ◁ α: shift offsets by |s| *)
-      let nf_red = diagram_of_substitution_reduction red in
-      let nf_sub = normalize_substitution ~cancel:false sub in
+      let nf_red = diagram_of_substitution_reduction sgn red in
+      let nf_sub = normalize_substitution ~cancel:false sgn sub in
 
       lwhisker_nf_substitution_reduction nf_sub nf_red
 
     | RightWhisker (red, sub) ->
       (* α ▷ s: offsets unchanged *)
-      let nf_red = diagram_of_substitution_reduction red in
-      let nf_sub = normalize_substitution ~cancel:false sub in
+      let nf_red = diagram_of_substitution_reduction sgn red in
+      let nf_sub = normalize_substitution ~cancel:false sgn sub in
 
       {
         domain = compose_nf_substitution ~cancel:false nf_red.domain nf_sub;
         slices = nf_red.slices;
       }
     | ExtendConRed red ->
-      let nf_red = normalize_term_reduction red in
+      let nf_red = normalize_term_reduction sgn red in
 
       {
         domain = extend_con_nf_term nf_red.domain;
@@ -277,16 +281,16 @@ and diagram_of_substitution_reduction : substitution_reduction -> nf_substitutio
       }
 
 
-and diagram_of_term_reduction : term_reduction -> nf_term_reduction = function
+and diagram_of_term_reduction (sgn: signature) : term_reduction -> nf_term_reduction = function
   | Id term ->
-    let nf_term = normalize_term term in
+    let nf_term = normalize_term sgn term in
 
     identity_term_reduction nf_term
 
-  | Var (s, term1, term2) ->
-
-    let nf_term1 = normalize_term term1 in
-    let nf_term2 = normalize_term term2 in
+  | Var s ->
+    let (term1, term2) = lookup_term_reduction sgn s in
+    let nf_term1 = normalize_term sgn term1 in
+    let nf_term2 = normalize_term sgn term2 in
 
     {
         domain = nf_term1;
@@ -302,8 +306,8 @@ and diagram_of_term_reduction : term_reduction -> nf_term_reduction = function
       }
 
   | Compose (red1, red2) -> 
-    let nf_red1 = diagram_of_term_reduction red1 in
-    let nf_red2 = diagram_of_term_reduction red2 in
+    let nf_red1 = diagram_of_term_reduction sgn red1 in
+    let nf_red2 = diagram_of_term_reduction sgn red2 in
 
     {
       domain = nf_red1.domain;
@@ -312,8 +316,8 @@ and diagram_of_term_reduction : term_reduction -> nf_term_reduction = function
 
   | LeftWhisker (term, red) ->
     (* t ◁ α: shift offsets by |t| *)
-    let nf_term = normalize_term term in
-    let nf_red  = diagram_of_term_reduction red in
+    let nf_term = normalize_term sgn term in
+    let nf_red  = diagram_of_term_reduction sgn red in
     let shift = List.length nf_term.gens in
 
     {
@@ -324,8 +328,8 @@ and diagram_of_term_reduction : term_reduction -> nf_term_reduction = function
 
   | RightWhisker (red, term) ->
     (* α ▷ t: offsets unchanged *)
-    let nf_red = diagram_of_term_reduction red in
-    let nf_term = normalize_term term in
+    let nf_red = diagram_of_term_reduction sgn red in
+    let nf_term = normalize_term sgn term in
 
     {
       domain = compose_nf_term nf_red.domain nf_term;
@@ -333,22 +337,22 @@ and diagram_of_term_reduction : term_reduction -> nf_term_reduction = function
     }
 
   | SubRed (red, sub) ->
-    let nf_red = diagram_of_term_reduction red in
-    let nf_sub = normalize_substitution sub in
+    let nf_red = diagram_of_term_reduction sgn red in
+    let nf_sub = normalize_substitution sgn sub in
 
     subst_nf_term_reduction nf_red nf_sub
 
 (* Syntax → diagram → normal form modulo interchange. *)
-and normalize_substitution_reduction (red : substitution_reduction) : nf_substitution_reduction =
-  let d = diagram_of_substitution_reduction red in
+and normalize_substitution_reduction (sgn: signature) (red : substitution_reduction) : nf_substitution_reduction =
+  let d = diagram_of_substitution_reduction sgn red in
   { d with slices =
       interchange_normal_form
         ~arity:substitution_reduction_arity
         ~source_width:(List.length d.domain.gens)
         d.slices }
 
-and normalize_term_reduction (red : term_reduction) : nf_term_reduction =
-  let d = diagram_of_term_reduction red in
+and normalize_term_reduction (sgn: signature) (red : term_reduction) : nf_term_reduction =
+  let d = diagram_of_term_reduction sgn red in
   { d with slices =
       interchange_normal_form
         ~arity:term_reduction_arity

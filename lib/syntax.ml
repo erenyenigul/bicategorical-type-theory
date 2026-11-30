@@ -4,33 +4,33 @@ type context =
   
 and substitution =
   | Id of context
-  | Var of string * context * context
+  | Var of string                       (* declared in the signature as Δ ⊢ s : Γ *)
   | Compose of substitution * substitution
   | Weaken of context * ty 
   | ExtendConTm of term                   (* Γ.t : Γ.S → Γ.T *)
 
 and substitution_reduction =
   | Id of substitution
-  | Var of string * substitution * substitution
+  | Var of string                       (* declared as ρ : s ⇝ s' *)
   | Compose of substitution_reduction * substitution_reduction
   | LeftWhisker of substitution * substitution_reduction
   | RightWhisker of substitution_reduction * substitution
   | ExtendConRed of term_reduction        (* Γ.r : Γ.t ⇝ Γ.t' *)
 
 and ty =
-  | BaseTy of string * context          (* X, declared as Γ₀ ⊢ X type *)
+  | BaseTy of string                    (* X, declared as Γ₀ ⊢ X type *)
   | SubTy of ty * substitution
 
 and term = 
   | Id of context * ty
-  | Var of string * context * ty * ty
+  | Var of string                       (* declared as Γ | S ⊢ t : T *)
   | Compose of term * term
   | SubTm of term * substitution
   | Map of ty * substitution_reduction    (* map T ρ : T[s] → T[s'] *)
 
 and term_reduction = 
   | Id of term
-  | Var of string * term * term
+  | Var of string                       (* declared as ρ : t ⇝ t' *)
   | Compose of term_reduction * term_reduction
   | LeftWhisker of term * term_reduction
   | RightWhisker of term_reduction * term
