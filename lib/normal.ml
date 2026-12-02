@@ -5,7 +5,7 @@ open Interchange
 open Signature
 
 (* X declared in Γ₀ is X[1_Γ₀]: the identity records Γ₀. *)
-let rec normalize_ty (sgn: signature) : ty -> nf_ty = function
+let rec normalize_ty (sgn: checked_signature) : ty -> nf_ty = function
   | BaseTy x -> NfBaseTy (x, identity_substitution (normalize_context sgn (lookup_type sgn x)))
   | SubTy (t, sub) ->  subst_nf_ty (normalize_ty sgn t) (normalize_substitution sgn sub)
 
@@ -23,7 +23,7 @@ and subst_nf_term_gen (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen =
       }
     | RedMap (ty, red) -> (* map-lwhisker rule *)
       { 
-        name = RedMap (ty, (lwhisker_nf_substitution_reduction sub red));
+        name = RedMap (ty, Comprehension.normalize (lwhisker_nf_substitution_reduction sub red));
         context = sub.domain;
         sub = identity_substitution sub.domain;
         domain = subst_nf_ty gen.domain sub;
@@ -91,7 +91,7 @@ and compose_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term =
       gens = combine_maps (List.rev nf_term1.gens) nf_term2.gens
     }
 
-and normalize_term (sgn: signature) : term -> nf_term = function
+and normalize_term (sgn: checked_signature) : term -> nf_term = function
   | Id (ctx, ty) -> 
     let nf_ctx = normalize_context sgn ctx in
     let nf_ty = normalize_ty sgn ty in
@@ -148,7 +148,7 @@ and normalize_term (sgn: signature) : term -> nf_term = function
         }]
       }
 
-and normalize_context (sgn: signature) (ctx: context) : nf_context = match ctx with
+and normalize_context (sgn: checked_signature) (ctx: context) : nf_context = match ctx with
   | Nil -> []
   | Extend (t, ctx') -> (normalize_ty sgn t) :: normalize_context sgn ctx'
 
@@ -164,7 +164,7 @@ and extend_con_nf_term (nf_tm: nf_term) : nf_substitution =
         }) nf_tm.gens
     }
 
-and normalize_substitution ?(cancel = true) (sgn: signature) (sub: substitution) : nf_substitution = match sub with
+and normalize_substitution ?(cancel = true) (sgn: checked_signature) (sub: substitution) : nf_substitution = match sub with
   | Id ctx -> 
     let nf_ctx = normalize_context sgn ctx in
     identity_substitution nf_ctx
@@ -203,9 +203,7 @@ and normalize_substitution ?(cancel = true) (sgn: signature) (sub: substitution)
     extend_con_nf_term nf_tm
 
 and compose_nf_substitution_reduction (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) =
-  { domain = nf_red1.domain;
-    slices = interchange_normal_form ~arity:substitution_reduction_arity
-               ~source_width:(List.length nf_red1.domain.gens) (nf_red1.slices @ nf_red2.slices) }
+  Comprehension.normalize (Comprehension.compose nf_red1 nf_red2)
 
 and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_substitution_reduction) =
   let shift = List.length nf_sub.gens in
@@ -214,23 +212,28 @@ and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_s
       { slice with offset = slice.offset + shift }) nf_red.slices }
 
 (* Wires are raw words (~cancel:false), see compose_nf_substitution. *)
-and diagram_of_substitution_reduction (sgn: signature) : substitution_reduction -> nf_substitution_reduction = function
+and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_reduction -> nf_substitution_reduction = function
     | Id sub ->
-      let nf_sub = normalize_substitution ~cancel:false sgn sub in
+      let nf_sub = normalize_substitution ~cancel:true sgn sub in
 
       identity_substitution_reduction nf_sub
 
     | Var s ->
+      (**
+       We can apply cancellation here. because var is a node, and
+       if it has Ext * Pi as input, cancelling this to Pi doesn't make the 
+       representation invalid. Var s is the sole user of the wires.
+      *)
       let (sub1, sub2) = lookup_substitution_reduction sgn s in
-      let nf_sub1 = normalize_substitution ~cancel:false sgn sub1 in
-      let nf_sub2 = normalize_substitution ~cancel:false sgn sub2 in
+      let nf_sub1 = normalize_substitution ~cancel:true sgn sub1 in
+      let nf_sub2 = normalize_substitution ~cancel:true sgn sub2 in
 
       {
         domain = nf_sub1;
         slices = [{
           offset = 0;
           gen = {
-            domain = nf_sub1;
+            inputs = List.length nf_sub1.gens;
             codomain = nf_sub2;
             name = Gen s;
           }
@@ -238,13 +241,11 @@ and diagram_of_substitution_reduction (sgn: signature) : substitution_reduction 
       }
 
     | Compose (red1, red2) ->
+      (* the words at the cut may differ by seams: aligned by expansion *)
       let nf_red1 = diagram_of_substitution_reduction sgn red1 in
       let nf_red2 = diagram_of_substitution_reduction sgn red2 in
 
-      {
-        domain = nf_red1.domain;
-        slices = nf_red1.slices @ nf_red2.slices;
-      }
+      Comprehension.compose nf_red1 nf_red2
 
     | LeftWhisker (sub, red) ->
       (* s ◁ α: shift offsets by |s| *)
@@ -273,7 +274,8 @@ and diagram_of_substitution_reduction (sgn: signature) : substitution_reduction 
               offset = slice.offset;
               gen = {
                 name = RedExt slice.gen;
-                domain = extend_con_nf_term slice.gen.domain;
+                (* one extension wire per term generator *)
+                inputs = List.length slice.gen.domain.gens;
                 codomain = extend_con_nf_term slice.gen.codomain;
               }
             }
@@ -281,7 +283,7 @@ and diagram_of_substitution_reduction (sgn: signature) : substitution_reduction 
       }
 
 
-and diagram_of_term_reduction (sgn: signature) : term_reduction -> nf_term_reduction = function
+and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_term_reduction = function
   | Id term ->
     let nf_term = normalize_term sgn term in
 
@@ -342,16 +344,11 @@ and diagram_of_term_reduction (sgn: signature) : term_reduction -> nf_term_reduc
 
     subst_nf_term_reduction nf_red nf_sub
 
-(* Syntax → diagram → normal form modulo interchange. *)
-and normalize_substitution_reduction (sgn: signature) (red : substitution_reduction) : nf_substitution_reduction =
-  let d = diagram_of_substitution_reduction sgn red in
-  { d with slices =
-      interchange_normal_form
-        ~arity:substitution_reduction_arity
-        ~source_width:(List.length d.domain.gens)
-        d.slices }
+(* Syntax → diagram → normal form modulo interchange and comprehension. *)
+and normalize_substitution_reduction (sgn: checked_signature) (red : substitution_reduction) : nf_substitution_reduction =
+  Comprehension.normalize (diagram_of_substitution_reduction sgn red)
 
-and normalize_term_reduction (sgn: signature) (red : term_reduction) : nf_term_reduction =
+and normalize_term_reduction (sgn: checked_signature) (red : term_reduction) : nf_term_reduction =
   let d = diagram_of_term_reduction sgn red in
   { d with slices =
       interchange_normal_form

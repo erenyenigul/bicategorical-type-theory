@@ -33,14 +33,14 @@ type checker_result =
  | Success 
  | Failure of type_error
 
-let rec check_context (sgn: signature) : context -> unit = function
+let rec check_context (sgn: checked_signature) : context -> unit = function
   | Nil -> ()
   | Extend (ty, rest) ->
     check_context sgn rest;
     assert_context_equality sgn (check_ty sgn ty) rest
 
 (* Returns the context the type lives in *)
-and check_ty (sgn: signature) : ty -> context = function
+and check_ty (sgn: checked_signature) : ty -> context = function
   | BaseTy x -> lookup_type sgn x
   | SubTy (ty, sub) ->
     let boundary = check_substitution sgn sub in
@@ -48,10 +48,7 @@ and check_ty (sgn: signature) : ty -> context = function
     assert_context_equality sgn (check_ty sgn ty) boundary.codomain;
     boundary.domain
 
-and raise_check_error (error: type_error) : unit =
-  raise (CheckError error)
-
-and assert_ty_equality (sgn: signature) (ty1: ty) (ty2: ty) : unit =
+and assert_ty_equality (sgn: checked_signature) (ty1: ty) (ty2: ty) : unit =
   let nf_ty1 = normalize_ty sgn ty1 in
   let nf_ty2 = normalize_ty sgn ty2 in
 
@@ -60,7 +57,7 @@ and assert_ty_equality (sgn: signature) (ty1: ty) (ty2: ty) : unit =
         location = Some "In type equality check";
       })
 
-and assert_context_equality (sgn: signature) (ctx1: context) (ctx2: context) : unit =
+and assert_context_equality (sgn: checked_signature) (ctx1: context) (ctx2: context) : unit =
   let nf_ctx1 = normalize_context sgn ctx1 in
   let nf_ctx2 = normalize_context sgn ctx2 in
   
@@ -69,7 +66,7 @@ and assert_context_equality (sgn: signature) (ctx1: context) (ctx2: context) : u
         location = Some "In context equality check";
       })
 
-and assert_substitution_equality (sgn: signature) (sub1: substitution) (sub2: substitution) : unit =
+and assert_substitution_equality (sgn: checked_signature) (sub1: substitution) (sub2: substitution) : unit =
   let nf_sub1 = normalize_substitution sgn sub1 in
   let nf_sub2 = normalize_substitution sgn sub2 in
   
@@ -78,7 +75,7 @@ and assert_substitution_equality (sgn: signature) (sub1: substitution) (sub2: su
       location = Some "In substitution equality check";
     })
 
-and assert_term_equality (sgn: signature) (tm1: term) (tm2: term) : unit =
+and assert_term_equality (sgn: checked_signature) (tm1: term) (tm2: term) : unit =
   let nf_tm1 = normalize_term sgn tm1 in
   let nf_tm2 = normalize_term sgn tm2 in
   
@@ -87,7 +84,7 @@ and assert_term_equality (sgn: signature) (tm1: term) (tm2: term) : unit =
       location = Some "In term equality check";
     })
 
-and assert_substitution_reduction_equality (sgn: signature) (red1: substitution_reduction) (red2: substitution_reduction) : unit = 
+and assert_substitution_reduction_equality (sgn: checked_signature) (red1: substitution_reduction) (red2: substitution_reduction) : unit = 
   let nf_red1 = normalize_substitution_reduction sgn red1 in
   let nf_red2 = normalize_substitution_reduction sgn red2 in
   
@@ -96,7 +93,7 @@ and assert_substitution_reduction_equality (sgn: signature) (red1: substitution_
       location = Some "In substitution reduction equality check"
     })
 
-and assert_term_reduction_equality (sgn: signature) (red1: term_reduction ) (red2: term_reduction ) : unit = 
+and assert_term_reduction_equality (sgn: checked_signature) (red1: term_reduction ) (red2: term_reduction ) : unit = 
   let nf_red1 = normalize_term_reduction sgn red1 in
   let nf_red2 = normalize_term_reduction sgn red2 in
   
@@ -105,7 +102,7 @@ and assert_term_reduction_equality (sgn: signature) (red1: term_reduction ) (red
       location = Some "In term reduction equality check"
     })
 
-and check_substitution (sgn: signature) : substitution -> substitution_boundary = function
+and check_substitution (sgn: checked_signature) : substitution -> substitution_boundary = function
   | Id ctx -> 
     check_context sgn ctx;
     { domain = ctx; codomain = ctx; }
@@ -127,7 +124,7 @@ and check_substitution (sgn: signature) : substitution -> substitution_boundary 
     let boundary = check_term sgn t in
     { domain = Extend (boundary.domain, boundary.context); codomain = Extend (boundary.codomain, boundary.context) }
 
-and check_substitution_reduction (sgn: signature) : substitution_reduction -> substitution_reduction_boundary = function
+and check_substitution_reduction (sgn: checked_signature) : substitution_reduction -> substitution_reduction_boundary = function
   | Id sub -> 
       let boundary_sub = check_substitution sgn sub in
       { domain = sub; codomain = sub; parallel = boundary_sub }
@@ -164,7 +161,7 @@ and check_substitution_reduction (sgn: signature) : substitution_reduction -> su
 
       { domain = ExtendConTm boundary_red.domain; codomain = ExtendConTm boundary_red.codomain; parallel = {domain = Extend (boundary_red.parallel.domain, boundary_red.context); codomain = Extend (boundary_red.parallel.codomain, boundary_red.context) } }
 
-and check_term (sgn: signature) : term -> term_boundary = function
+and check_term (sgn: checked_signature) : term -> term_boundary = function
   | Id (ctx, ty) ->
       check_context sgn ctx;
       assert_context_equality sgn (check_ty sgn ty) ctx;
@@ -216,7 +213,7 @@ and check_term (sgn: signature) : term -> term_boundary = function
       codomain = SubTy (ty, boundary_red.codomain);
     }
 
-and check_term_reduction (sgn: signature) : term_reduction -> term_reduction_boundary = function
+and check_term_reduction (sgn: checked_signature) : term_reduction -> term_reduction_boundary = function
   | Id tm ->
       let boundary_tm = check_term sgn tm in
       { context = boundary_tm.context; domain = tm; codomain = tm; parallel = boundary_tm }
@@ -283,7 +280,7 @@ and check_term_reduction (sgn: signature) : term_reduction -> term_reduction_bou
           codomain = SubTy (boundary_red.parallel.codomain, sub) }
       }
 
-and check_judgement (sgn: signature) : judgement -> unit = function
+and check_judgement (sgn: checked_signature) : judgement -> unit = function
   | Context ctx -> check_context sgn ctx
   | Substitution sub -> check_substitution sgn sub |> ignore
   | SubstitutionReduction red -> check_substitution_reduction sgn red |> ignore
@@ -330,7 +327,7 @@ and check_judgement (sgn: signature) : judgement -> unit = function
     assert_ty_equality sgn t1 t2
 
 (* Each declared boundary must be well formed under the earlier declarations. *)
-and check_entry (sgn: signature) : entry -> unit = function
+and check_entry (sgn: checked_signature) : entry -> unit = function
   | Type ctx -> check_context sgn ctx
   | Substitution (domain, codomain) ->
     check_context sgn domain;
@@ -353,17 +350,30 @@ and check_entry (sgn: signature) : entry -> unit = function
     assert_ty_equality sgn boundary_tm1.domain boundary_tm2.domain;
     assert_ty_equality sgn boundary_tm1.codomain boundary_tm2.codomain
 
-and check_signature (sgn: signature) : unit =
-  ignore (List.fold_left (fun prefix (name, entry) ->
+(* Declarations are in order; each is checked under the ones before it.
+   Connectivity is computed once, from the whole signature: while checking,
+   the prefix's connectivity is a placeholder and must not be used. *)
+and check_signature (sgn: signature) : checked_signature =
+  let placeholder = { pi_in_reduction_boundary = false; representative = [] } in
+  ignore (List.fold_left (fun (prefix: checked_signature) (name, entry) ->
     if mem prefix name then raise (CheckError (DuplicateDeclaration name));
     check_entry prefix entry;
-    (name, entry) :: prefix) empty sgn)
+    { prefix with entries = prefix.entries @ [ (name, entry) ] })
+    { entries = []; connectivity = placeholder } sgn);
+  let connectivity = connectivity_of sgn in
+  (* decidable fragment: if nodes may read hidden terms, connectivity
+     between them must be reachability over single generators *)
+  (if connectivity.pi_in_reduction_boundary then
+     match non_single_term_reduction sgn with
+     | Some name -> raise (CheckError (OutsideDecidableFragment name))
+     | None -> ());
+  { entries = sgn; connectivity }
 
 (* Checks the signature, then [j] under it. *)
 and check (sgn: signature) (j: judgement) : checker_result =
   try (
-    check_signature sgn;
-    check_judgement sgn j;
+    let checked = check_signature sgn in
+    check_judgement checked j;
     Success
   ) with
   | CheckError err -> Failure err

@@ -23,9 +23,11 @@ and nf_substitution_reduction_gen_name =
   | Gen of string
   | RedExt of nf_term_reduction_gen 
 
+(* The node consumes the wires [offset, offset + inputs) of the word above
+   it; those wires are the diagram's, so only their number is stored. *)
 and nf_substitution_reduction_gen = {
   name: nf_substitution_reduction_gen_name;
-  domain  : nf_substitution;
+  inputs  : int;
   codomain: nf_substitution;
 }
 
@@ -83,13 +85,12 @@ and nf_term_reduction = (nf_term, nf_term_reduction_gen) reduction
 
 let codomain_nf_substitution_reduction (nf_red : nf_substitution_reduction) : nf_substitution =
   let step gens (s : nf_substitution_reduction_slice) =
-    let ins = List.length s.gen.domain.gens in
-    List.take s.offset gens @ s.gen.codomain.gens @ List.drop (s.offset + ins) gens
+    List.take s.offset gens @ s.gen.codomain.gens @ List.drop (s.offset + s.gen.inputs) gens
   in
   { nf_red.domain with gens = List.fold_left step nf_red.domain.gens nf_red.slices }
 
 let substitution_reduction_arity (g : nf_substitution_reduction_gen) : int * int =
-  (List.length g.domain.gens, List.length g.codomain.gens)
+  (g.inputs, List.length g.codomain.gens)
 
 let term_reduction_arity (g : nf_term_reduction_gen) : int * int =
   (List.length g.domain.gens, List.length g.codomain.gens)

@@ -160,9 +160,9 @@ let suite =
         (SubstitutionReductionEquality (Compose (Var "nu", seam), Var "nu2"));
       reject "(Γ.ρ ▷ π) • ν ≢ ν₂ (distinct generators at a cut)"
         (SubstitutionReductionEquality (Compose (seam, Var "nu"), Var "nu2"));
-      reject "ν • (Γ.ρ ▷ π) • ν ≢ ν (one box against two)"
+      reject "ν • (Γ.ρ ▷ π) • ν ≢ ν (one node against two)"
         (SubstitutionReductionEquality (Compose (Compose (Var "nu", seam), Var "nu"), Var "nu"));
-      reject "(Γ.ρ ▷ π) • ν ≢ ν • ν (one box against two)"
+      reject "(Γ.ρ ▷ π) • ν ≢ ν • ν (one node against two)"
         (SubstitutionReductionEquality (Compose (seam, Var "nu"), Compose (Var "nu", Var "nu")));
       reject "(Γ.t ◁ κ) • ν is ill-typed (κ ends on u, ν starts on π_S)"
         (SubstitutionReduction (Compose (LeftWhisker (ext_t, Var "kappa"), Var "nu")));

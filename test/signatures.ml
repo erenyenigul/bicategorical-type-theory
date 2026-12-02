@@ -28,6 +28,34 @@ let suite =
       reject_entry "duplicate name across sorts" "rho" Signature.(Type Nil);
       reject_entry "declaration mentions an undeclared type" "x"
         Signature.(Term (gamma, BaseTy "Nope", BaseTy "A"));
+      (* the decidable fragment: a reduction between longer terms is only a
+         problem when some node reads hidden terms (π in its boundary) *)
+      accept "reduction between longer terms, nothing reads hidden terms"
+        ~extra:Signature.[
+          ("S", Type gamma);
+          ("f", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("g", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("fg", TermReduction (Compose (Var "f", Var "g"), Var "f"));
+        ]
+        (Context Nil);
+      reject "reduction between longer terms while μ : π ⇝ π reads hidden terms"
+        ~extra:Signature.[
+          ("S", Type gamma);
+          ("f", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("g", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("fg", TermReduction (Compose (Var "f", Var "g"), Var "f"));
+          ("mu", SubstitutionReduction (Weaken (gamma, BaseTy "S"), Weaken (gamma, BaseTy "S")));
+        ]
+        (Context Nil);
+      accept "reductions between single generators while μ reads hidden terms"
+        ~extra:Signature.[
+          ("S", Type gamma);
+          ("f", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("g", Term (gamma, BaseTy "S", BaseTy "S"));
+          ("fg", TermReduction (Var "f", Var "g"));
+          ("mu", SubstitutionReduction (Weaken (gamma, BaseTy "S"), Weaken (gamma, BaseTy "S")));
+        ]
+        (Context Nil);
       reject "declaration mentions a later one"
         ~extra:
           Signature.
