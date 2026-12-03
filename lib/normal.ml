@@ -103,13 +103,16 @@ and normalize_term_word (sgn: checked_signature) (gens: nf_term_gen list) : nf_t
   | None -> gens
 
 (* rew-tm on t[s] · map T ρ, if [t_s] is t[s] with s the source of ρ and the
-   declared t : S → T. *)
+   declared t : S → T. Only when S is declared in Γ itself (S = X[1]): a map
+   is never over a substituted type, and map X[u] ρ would need map-rwhisker
+   on normal forms. *)
 and rew_tm (sgn: checked_signature) (t: string) (t_s: nf_term_gen) (ty_T: nf_ty) (rho: nf_substitution_reduction) :
     nf_term_gen list option =
   let t_decl = List.hd (normalize_term sgn (Var t : term)).gens in   (* t : S → T, sub = 1 *)
   let s = cancel_nf_substitution rho.domain in
   let s' = cancel_nf_substitution (codomain_nf_substitution_reduction rho) in
-  if t_s.sub = s && t_decl.codomain = ty_T then
+  let unsubstituted (NfBaseTy (_, u)) = is_id_substitution u in
+  if t_s.sub = s && t_decl.codomain = ty_T && unsubstituted t_decl.domain then
     Some ((map_nf_term t_decl.domain rho).gens @ [ subst_nf_term_gen sgn t_decl s' ])
   else None
 
