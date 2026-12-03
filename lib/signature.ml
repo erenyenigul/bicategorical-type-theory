@@ -96,7 +96,7 @@ let pi_in_reduction_boundary (sgn: signature) : bool =
 (* Term generators connected by declared term reductions between single
    generators (Var ⇝ Var), each mapped to the least name of its class.
    Reductions between longer terms are not used here. *)
-let representatives (sgn: signature) : (string * string) list =
+let representatives_of (sgn: signature) : (string * string) list =
   (* Union-find. [union] makes the smaller root the parent, so every root is
      the least name of its class, whatever the order of declarations. *)
   let parent : (string, string) Hashtbl.t = Hashtbl.create 16 in
@@ -125,7 +125,12 @@ let representatives (sgn: signature) : (string * string) list =
   List.map (fun n -> (n, find n)) names
 
 let connectivity_of (sgn: signature) : connectivity =
-  { pi_in_reduction_boundary = pi_in_reduction_boundary sgn; representative = representatives sgn }
+  { pi_in_reduction_boundary = pi_in_reduction_boundary sgn; representative = representatives_of sgn }
+
+(* The representative of a term generator's class; a name that no
+   reduction mentions is its own. *)
+let representative (sgn: checked_signature) (name: string) : string =
+  Option.value ~default:name (List.assoc_opt name sgn.connectivity.representative)
 
 (* The first term reduction that is not between single generators. *)
 let non_single_term_reduction (sgn: signature) : string option =

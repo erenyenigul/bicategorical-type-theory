@@ -26,6 +26,7 @@ let suite =
       ("t", Term (gamma, BaseTy "S", BaseTy "T"));
       ("t'", Term (gamma, BaseTy "S", BaseTy "T"));
       ("t''", Term (gamma, BaseTy "S", BaseTy "T"));
+      ("v", Term (gamma, BaseTy "S", BaseTy "T"));  (* no reduction connects v to t *)
       ("sigma", TermReduction (Var "r", Var "r'"));
       ("rho", TermReduction (Var "t", Var "t'"));
       ("rho'", TermReduction (Var "t'", Var "t''"));
@@ -47,6 +48,7 @@ let suite =
   let t_mu : substitution_reduction = LeftWhisker (ext_t, Var "mu") in
   let t'_mu : substitution_reduction = LeftWhisker (ext_t', Var "mu") in
   let t''_mu : substitution_reduction = LeftWhisker (ext_t'', Var "mu") in
+  let v_mu : substitution_reduction = LeftWhisker (ExtendConTm (Var "v"), Var "mu") in
   {
     title = "Figure 3.4: comprehension";
     signature = sgn;
@@ -138,9 +140,41 @@ let suite =
              Compose (Var "nu", Compose (LeftWhisker (ext_t, Var "kappa"), RightWhisker (ext_rho, Var "u"))) ));
       accept "(Γ.ρ ▷ π) • ν • (Γ.t' ◁ μ) ≡ ν • (Γ.t' ◁ μ) (a cut on each side of ν)"
         (SubstitutionReductionEquality (Compose (Compose (seam, Var "nu"), t'_mu), Compose (Var "nu", t'_mu)));
-      (* negative *)
-      reject "Γ.t ◁ μ ≢ Γ.t' ◁ μ when no reduction t ⇝ t' occurs"
+      (* connectivity from the signature: a declared ρ : t ⇝ t' gives
+         Γ.t ◁ μ ≡ (Γ.t ◁ μ) • (Γ.ρ ▷ π) ≡ Γ.t' ◁ μ, since Γ.ρ ▷ π ≡ 1,
+         even when the diagram does not contain Γ.ρ *)
+      accept "Γ.t ◁ μ ≡ Γ.t' ◁ μ (ρ : t ⇝ t' declared, not used)"
         (SubstitutionReductionEquality (t_mu, t'_mu));
+      accept "Γ.t' ◁ μ ≡ Γ.t ◁ μ (against the direction of ρ)"
+        (SubstitutionReductionEquality (t'_mu, t_mu));
+      accept "Γ.t ◁ μ ≡ Γ.t'' ◁ μ (chain ρ : t ⇝ t', ρ' : t' ⇝ t'')"
+        (SubstitutionReductionEquality (t_mu, t''_mu));
+      accept "Γ.t ◁ μ ≡ Γ.x ◁ μ (zigzag t ⇝ t' ⇜ x)"
+        ~extra:Signature.[ ("x", Term (gamma, BaseTy "S", BaseTy "T")); ("rho_x", TermReduction (Var "x", Var "t'")) ]
+        (SubstitutionReductionEquality (t_mu, LeftWhisker (ExtendConTm (Var "x"), Var "mu")));
+      accept "ν • (Γ.t ◁ μ) ≡ ν • (Γ.t' ◁ μ) (ρ declared; cut: π_S above, seam below)"
+        (SubstitutionReductionEquality (Compose (Var "nu", t_mu), Compose (Var "nu", t'_mu)));
+      accept "(Γ.t ◁ μ) • ν ≡ (Γ.t' ◁ μ) • ν (ρ declared; cut: seam above, π_S below)"
+        (SubstitutionReductionEquality (Compose (t_mu, Var "nu"), Compose (t'_mu, Var "nu")));
+      (* t stays hidden as long as dom μ and cod μ start with π_T, whatever follows *)
+      accept "Γ.t ◁ μ₂ ≡ Γ.t' ◁ μ₂ (μ₂ : π_T · h ⇝ π_T · h', ρ declared)"
+        ~extra:Signature.[
+          ("h", Substitution (gamma, gamma));
+          ("h'", Substitution (gamma, gamma));
+          ("mu2", SubstitutionReduction (Compose (pi_t, Var "h"), Compose (pi_t, Var "h'")));
+        ]
+        (SubstitutionReductionEquality (LeftWhisker (ext_t, Var "mu2"), LeftWhisker (ext_t', Var "mu2")));
+      (* only the ends of the wire matter: t is visible between κ and κ' *)
+      accept "Γ.t ◁ (κ • κ') ≡ Γ.t' ◁ (κ • κ') (κ' : u ⇝ π_T, ρ declared)"
+        ~extra:Signature.[ ("kappa'", SubstitutionReduction (Var "u", pi_t)) ]
+        (SubstitutionReductionEquality
+           ( LeftWhisker (ext_t, Compose (Var "kappa", Var "kappa'")),
+             LeftWhisker (ext_t', Compose (Var "kappa", Var "kappa'")) ));
+      (* negative *)
+      reject "Γ.t ◁ κ ≢ Γ.t' ◁ κ (κ : π_T ⇝ u; the codomain Γ.t · u exposes t)"
+        (SubstitutionReductionEquality (LeftWhisker (ext_t, Var "kappa"), LeftWhisker (ext_t', Var "kappa")));
+      reject "Γ.t ◁ μ ≢ Γ.v ◁ μ (no reductions connect t and v)"
+        (SubstitutionReductionEquality (t_mu, v_mu));
       reject "(Γ.t ◁ μ) • ν ≢ ν • (Γ.t ◁ μ) (ν consumes μ's output after the seam)"
         (SubstitutionReductionEquality (Compose (t_mu, Var "nu"), Compose (Var "nu", t_mu)));
       reject "(Γ.ρ ▷ g) ▷ π ≢ (Γ.ρ₂ ▷ g) ▷ π (g blocks the cancellation)"
@@ -152,10 +186,10 @@ let suite =
         ~extra:Signature.[ ("theta2", SubstitutionReduction (ext_t, Var "w")) ]
         (SubstitutionReductionEquality
            (RightWhisker (Var "theta", pi_t), RightWhisker (Var "theta2", pi_t)));
-      reject "ν • (Γ.t ◁ μ) ≢ ν • (Γ.t' ◁ μ) when no reduction t ⇝ t' occurs (cut: π_S above, seam below)"
-        (SubstitutionReductionEquality (Compose (Var "nu", t_mu), Compose (Var "nu", t'_mu)));
-      reject "(Γ.t ◁ μ) • ν ≢ (Γ.t' ◁ μ) • ν when no reduction t ⇝ t' occurs (cut: seam above, π_S below)"
-        (SubstitutionReductionEquality (Compose (t_mu, Var "nu"), Compose (t'_mu, Var "nu")));
+      reject "ν • (Γ.t ◁ μ) ≢ ν • (Γ.v ◁ μ) (no reductions connect t and v; cut: π_S above, seam below)"
+        (SubstitutionReductionEquality (Compose (Var "nu", t_mu), Compose (Var "nu", v_mu)));
+      reject "(Γ.t ◁ μ) • ν ≢ (Γ.v ◁ μ) • ν (no reductions connect t and v; cut: seam above, π_S below)"
+        (SubstitutionReductionEquality (Compose (t_mu, Var "nu"), Compose (v_mu, Var "nu")));
       reject "ν • (Γ.ρ ▷ π) ≢ ν₂ (distinct generators at a cut)"
         (SubstitutionReductionEquality (Compose (Var "nu", seam), Var "nu2"));
       reject "(Γ.ρ ▷ π) • ν ≢ ν₂ (distinct generators at a cut)"

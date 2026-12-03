@@ -9,7 +9,7 @@ let rec normalize_ty (sgn: checked_signature) : ty -> nf_ty = function
   | BaseTy x -> NfBaseTy (x, identity_substitution (normalize_context sgn (lookup_type sgn x)))
   | SubTy (t, sub) ->  subst_nf_ty (normalize_ty sgn t) (normalize_substitution sgn sub)
 
-and subst_nf_term_gen (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen = 
+and subst_nf_term_gen (sgn: checked_signature) (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen = 
   if is_id_substitution sub then gen
   else
     match gen.name with
@@ -23,34 +23,35 @@ and subst_nf_term_gen (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen =
       }
     | RedMap (ty, red) -> (* map-lwhisker rule *)
       { 
-        name = RedMap (ty, Comprehension.normalize (lwhisker_nf_substitution_reduction sub red));
+        name = RedMap (ty, Comprehension.normalize sgn (lwhisker_nf_substitution_reduction sub red));
         context = sub.domain;
         sub = identity_substitution sub.domain;
         domain = subst_nf_ty gen.domain sub;
         codomain = subst_nf_ty gen.codomain sub;
       }
 
-and subst_nf_term (t: nf_term) (sub: nf_substitution) : nf_term = 
+and subst_nf_term (sgn: checked_signature) (t: nf_term) (sub: nf_substitution) : nf_term = 
   if is_id_substitution sub then t
   else
   { 
     context = sub.domain; 
     domain = subst_nf_ty t.domain sub; 
     codomain = subst_nf_ty t.codomain sub; 
-    gens = List.map (fun g -> subst_nf_term_gen g sub) t.gens
+    gens = List.map (fun g -> subst_nf_term_gen sgn g sub) t.gens
   }
 
-and subst_nf_term_reduction_gen (gen: nf_term_reduction_gen) (sub: nf_substitution) : nf_term_reduction_gen = 
+and subst_nf_term_reduction_gen (sgn: checked_signature) (gen: nf_term_reduction_gen) (sub: nf_substitution) : nf_term_reduction_gen = 
   if is_id_substitution sub then gen
   else
   { 
     name = gen.name; 
     sub = compose_nf_substitution sub gen.sub;
-    domain = subst_nf_term gen.domain sub; 
-    codomain = subst_nf_term gen.codomain sub; 
+    domain = subst_nf_term sgn gen.domain sub; 
+    codomain = subst_nf_term sgn gen.codomain sub; 
   }
 
 and subst_nf_term_reduction_slice 
+    (sgn: checked_signature)
     (slice: nf_term_reduction_slice) 
     (sub: nf_substitution) : nf_term_reduction_slice =
   (* offsets unchanged: each generator maps to one generator *)
@@ -58,18 +59,17 @@ and subst_nf_term_reduction_slice
   else
   {
     offset = slice.offset;
-    gen    = subst_nf_term_reduction_gen slice.gen sub;
+    gen    = subst_nf_term_reduction_gen sgn slice.gen sub;
   }
-
-and subst_nf_term_reduction (red: nf_term_reduction) (sub: nf_substitution) : nf_term_reduction =
+and subst_nf_term_reduction (sgn: checked_signature) (red: nf_term_reduction) (sub: nf_substitution) : nf_term_reduction =
   if is_id_substitution sub then red
   else
   {
-    domain = subst_nf_term red.domain sub;
-    slices = List.map (fun s -> subst_nf_term_reduction_slice s sub) red.slices
+    domain = subst_nf_term sgn red.domain sub;
+    slices = List.map (fun s -> subst_nf_term_reduction_slice sgn s sub) red.slices
   }
 
-and compose_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term = 
+and compose_nf_term (sgn: checked_signature) (nf_term1: nf_term) (nf_term2: nf_term) : nf_term = 
   if is_id_term nf_term1 then nf_term2
   else if is_id_term nf_term2 then nf_term1
   else 
@@ -79,8 +79,8 @@ and compose_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term =
       | ({ name = RedMap (ty, red); _ } as map) :: rev_left', 
         ({ name = RedMap (ty', red'); _ } as map') :: right' when ty = ty' ->
         List.rev_append rev_left' ({ map with
-            name = RedMap (ty, compose_nf_substitution_reduction red red');
-            codomain = map'.codomain;
+            name = RedMap (ty, compose_nf_substitution_reduction sgn red red');
+            codomain = map'.codomain; 
           } :: right')
       | _ -> List.rev_append rev_left right
     in 
@@ -116,12 +116,12 @@ and normalize_term (sgn: checked_signature) : term -> nf_term = function
     let nf_term1 = normalize_term sgn t1 in
     let nf_term2 = normalize_term sgn t2 in
     
-    compose_nf_term nf_term1 nf_term2
+    compose_nf_term sgn nf_term1 nf_term2
 
   | SubTm (t, sub) ->
     let nf_t = normalize_term sgn t in
     let nf_sub = normalize_substitution sgn sub in
-    subst_nf_term nf_t nf_sub
+    subst_nf_term sgn nf_t nf_sub
   | Map (SubTy (ty, s), red) ->
     normalize_term sgn (Map (ty, RightWhisker (red, s))) (* map-rwhisker *) 
   | Map (ty, red) -> 
@@ -202,8 +202,8 @@ and normalize_substitution ?(cancel = true) (sgn: checked_signature) (sub: subst
  
     extend_con_nf_term nf_tm
 
-and compose_nf_substitution_reduction (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) =
-  Comprehension.normalize (Comprehension.compose nf_red1 nf_red2)
+and compose_nf_substitution_reduction (sgn: checked_signature) (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) =
+  Comprehension.normalize sgn (Comprehension.compose nf_red1 nf_red2)
 
 and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_substitution_reduction) =
   let shift = List.length nf_sub.gens in
@@ -323,7 +323,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let shift = List.length nf_term.gens in
 
     {
-      domain = compose_nf_term nf_term nf_red.domain;
+      domain = compose_nf_term sgn nf_term nf_red.domain;
       slices = List.map (fun (slice: nf_term_reduction_slice) : nf_term_reduction_slice ->
         { slice with offset = slice.offset + shift }) nf_red.slices;
     }
@@ -334,7 +334,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let nf_term = normalize_term sgn term in
 
     {
-      domain = compose_nf_term nf_red.domain nf_term;
+      domain = compose_nf_term sgn nf_red.domain nf_term;
       slices = nf_red.slices;
     }
 
@@ -342,11 +342,11 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let nf_red = diagram_of_term_reduction sgn red in
     let nf_sub = normalize_substitution sgn sub in
 
-    subst_nf_term_reduction nf_red nf_sub
+    subst_nf_term_reduction sgn nf_red nf_sub
 
 (* Syntax → diagram → normal form modulo interchange and comprehension. *)
 and normalize_substitution_reduction (sgn: checked_signature) (red : substitution_reduction) : nf_substitution_reduction =
-  Comprehension.normalize (diagram_of_substitution_reduction sgn red)
+  Comprehension.normalize sgn (diagram_of_substitution_reduction sgn red)
 
 and normalize_term_reduction (sgn: checked_signature) (red : term_reduction) : nf_term_reduction =
   let d = diagram_of_term_reduction sgn red in

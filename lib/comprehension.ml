@@ -1,5 +1,7 @@
 open Nf
 open Errors
+open Option_syntax
+open Signature
 
 (** When we compose two substitution reductions, the first reduction's codomain
   and the second one's domain are equal as 1-cells, but not necessarily as words:
@@ -7,16 +9,25 @@ open Errors
   Ext g₁ … Ext gₙ · π_T. The side with π_S is lifted to the seam (the other side
   forces the hidden term), then the slices are concatenated. *)
 
+
+
 let is_ext (g : nf_substitution_gen) = match g.name with TermExt _ -> true | _ -> false
 let is_pi (g : nf_substitution_gen) = match g.name with Pi -> true | _ -> false
 
 
 let splice l start len repl = List.take start l @ repl @ List.drop (start + len) l
 
-(* Extension wires, then a π, at the head of a word. *)
-let rec seam = function
-  | g :: rest when is_ext g -> Option.map (List.cons g) (seam rest)
+(* The rest of a seam at the head of a word: extension wires, possibly
+   none, then a π. *)
+let rec rest_of_seam = function
+  | g :: rest when is_ext g -> Option.map (List.cons g) (rest_of_seam rest)
   | g :: _ when is_pi g -> Some [ g ]
+  | _ -> None
+
+(* A seam at the head of a word: at least one extension wire, then a π. *)
+let seam word =
+  match rest_of_seam word with
+  | Some (_ :: _ :: _ as s) -> Some s
   | _ -> None
 
 (** Replace the wires [a, a + n) of the word above slice [k] by [repl], where
@@ -33,23 +44,27 @@ let rewrite_up ?(ok = fun _ -> true) (nf_red : nf_substitution_reduction) k a n 
   in
   (* slices above [k], bottom-up; [a] is the wires' position below the current slice *)
   let rec go a = function
-    | [] -> Option.map (fun domain -> (domain, [])) (rewrite nf_red.domain a)
+    | [] ->
+      let+ domain = rewrite nf_red.domain a in
+      (domain, [])
     | (slice : nf_substitution_reduction_slice) :: higher ->
       let ins, outs = substitution_reduction_arity slice.gen in
       if slice.offset + outs <= a then
         (* left of the wires: above it, they are [ins - outs] further *)
-        Option.map (fun (domain, h) -> (domain, slice :: h)) (go (a + ins - outs) higher)
+        let+ domain, h = go (a + ins - outs) higher in
+        (domain, slice :: h)
       else if slice.offset >= a + n then
         (* right of the wires: shifts *)
-        Option.map (fun (domain, h) -> (domain, { slice with offset = slice.offset + delta } :: h)) (go a higher)
+        let+ domain, h = go a higher in
+        (domain, { slice with offset = slice.offset + delta } :: h)
       else if slice.offset <= a && a + n <= slice.offset + outs then
         (* produced by this slice *)
-        rewrite slice.gen.codomain (a - slice.offset)
-        |> Option.map (fun codomain -> (nf_red.domain, { slice with gen = { slice.gen with codomain } } :: higher))
+        let+ codomain = rewrite slice.gen.codomain (a - slice.offset) in
+        (nf_red.domain, { slice with gen = { slice.gen with codomain } } :: higher)
       else None
   in
-  go a (List.rev (List.take k nf_red.slices))
-  |> Option.map (fun (domain, higher) -> { domain; slices = List.rev higher @ List.drop k nf_red.slices })
+  let+ domain, higher = go a (List.rev (List.take k nf_red.slices)) in
+  { domain; slices = List.rev higher @ List.drop k nf_red.slices }
 
 (** Lift the wire at position [i] of the codomain of [nf_red] to [seam].
   A single wire always has one producer. *)
@@ -72,17 +87,19 @@ let rewrite_down (nf_red : nf_substitution_reduction) k a n repl :
       let ins, outs = substitution_reduction_arity slice.gen in
       if slice.offset + ins <= a then
         (* left of the wires: below it, they are [outs - ins] further *)
-        Option.map (List.cons slice) (go (a + outs - ins) lower)
+        let+ lower = go (a + outs - ins) lower in
+        slice :: lower
       else if slice.offset >= a + n then
         (* right of the wires: shifts *)
-        Option.map (List.cons { slice with offset = slice.offset + delta }) (go a lower)
+        let+ lower = go a lower in
+        { slice with offset = slice.offset + delta } :: lower
       else if slice.offset <= a && a + n <= slice.offset + ins then
         (* consumed by this slice *)
         Some ({ slice with gen = { slice.gen with inputs = slice.gen.inputs + delta } } :: lower)
       else None
   in
-  go a (List.drop k nf_red.slices)
-  |> Option.map (fun lower -> { nf_red with slices = List.take k nf_red.slices @ lower })
+  let+ lower = go a (List.drop k nf_red.slices) in
+  { nf_red with slices = List.take k nf_red.slices @ lower }
 
 (** Lift the wire at position [j] of the domain of [nf_red] to [seam]: replace
   it in the domain, and let its consumer take the extra wires. A single wire
@@ -128,11 +145,10 @@ let rec absorb (nf_red : nf_substitution_reduction) : nf_substitution_reduction 
   let absorb_slice k (slice : nf_substitution_reduction_slice) =
     match slice.gen.name with
     | RedExt _ when slice.gen.inputs > 0 -> (
-      let followed_by_seam rest = Option.is_some (seam rest) in
+      let followed_by_seam rest = Option.is_some (rest_of_seam rest) in
       let inputs = slice.gen.inputs and outputs = slice.gen.codomain.gens in
-      match rewrite_up ~ok:followed_by_seam nf_red k slice.offset inputs outputs with
-      | Some absorbed -> Some { absorbed with slices = List.filteri (fun i _ -> i <> k) absorbed.slices }
-      | None -> None)
+      let+ absorbed = rewrite_up ~ok:followed_by_seam nf_red k slice.offset inputs outputs in
+      { absorbed with slices = List.filteri (fun i _ -> i <> k) absorbed.slices })
     | _ -> None
   in
   (* stops at the first slice that can be absorbed *)
@@ -143,12 +159,99 @@ let rec absorb (nf_red : nf_substitution_reduction) : nf_substitution_reduction 
 (* ------------------------------------------------------------------ *)
 (* Normal form *)
 
-(** Absorb, then put the slices in interchange normal form. Absorption only
-  depends on which node produced which wires, not on the order of the
-  slices, so it needs no interchange in between. Collapsing seams also
-  belongs here. *)
-let normalize (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
-  let nf_red = absorb nf_red in
+(* ------------------------------------------------------------------ *)
+(* Collapse: a seam that nothing reads part of becomes π_S *)
+
+(* Where an extension wire is directly followed by a π: the innermost seams.
+   A longer seam is a bundle only if its innermost seam is one too, so it
+   collapses one pair at a time. *)
+let rec seams ?(i = 0) = function
+  | g :: (h :: _ as rest) when is_ext g && is_pi h -> i :: seams ~i:(i + 1) rest
+  | _ :: rest -> seams ~i:(i + 1) rest
+  | [] -> []
+
+(** Collapse seams until none is left that can be. A seam can be collapsed
+  when its wires travel together: from one producer (a slice, or the domain)
+  to one consumer (a slice, or the codomain). Then no node reads part of it,
+  so it is replaced by the wire π_S it cancels to, in the producer's output,
+  and the consumer takes one wire instead of two. Terminates: each step
+  removes a wire. *)
+let rec collapse (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
+  (* each producer's output word, the height below it, and its position there *)
+  let producers =
+    (0, 0, nf_red.domain.gens)
+    :: List.mapi
+         (fun p (slice : nf_substitution_reduction_slice) -> (p + 1, slice.offset, slice.gen.codomain.gens))
+         nf_red.slices
+  in
+  let collapse_seam (height, base, word) start =
+    let cancelled = Subst.cancel_ext_pi (List.take 2 (List.drop start word)) in
+    let a = base + start in
+    (* the consumer must take both wires; then rewrite them at the producer *)
+    let* lowered = rewrite_down nf_red height a 2 cancelled in
+    rewrite_up lowered height a 2 cancelled
+  in
+  let collapse_in ((_, _, word) as producer) = List.find_map (collapse_seam producer) (seams word) in
+  match List.find_map collapse_in producers with
+  | Some collapsed -> collapse collapsed
+  | None -> nf_red
+
+(* ------------------------------------------------------------------ *)
+(* Renaming hidden terms: Γ.ρ ▷ (Ext … π) ≡ 1 (extend-con-Red) *)
+
+(* Position [i] of [word] is followed by Ext … Ext π. *)
+let hidden word i = Option.is_some (rest_of_seam (List.drop i word))
+
+(* Where the wire at position [a] above [slices] ends: [Some p] at position
+   [p] of the codomain, [None] in a slice. *)
+let rec reaches_codomain a = function
+  | [] -> Some a
+  | (slice : nf_substitution_reduction_slice) :: lower ->
+    let ins, outs = substitution_reduction_arity slice.gen in
+    if slice.offset + ins <= a then reaches_codomain (a + outs - ins) lower  (* left of the wire *)
+    else if slice.offset > a then reaches_codomain a lower                  (* right of the wire *)
+    else None                                                               (* consumed *)
+
+(** Rename hidden term generators to their representatives. Renaming pushes
+  a Γ.ρ along the wire, created and removed where the wire is hidden. So a
+  wire is renamed when
+  1. it is hidden in the word that stores its label (the domain or its
+     producer's output), and
+  2. a slice consumes it, or it reaches the codomain hidden.
+  Otherwise the label is part of the boundary or of a declared node. *)
+let rename (sgn : checked_signature) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
+  (* nothing reads hidden terms unless a node has π in its boundary *)
+  if not sgn.connectivity.pi_in_reduction_boundary then nf_red else
+  let rename_gen (g : nf_substitution_gen) : nf_substitution_gen =
+    match g.name with
+    | TermExt ({ name = Gen name; _ } as tm_gen) ->
+      { g with name = TermExt { tm_gen with name = Gen (representative sgn name) } }
+    | _ -> g
+  in
+  let codomain = (codomain_nf_substitution_reduction nf_red).gens in
+  (* [word] is stored above slice [height], at position [base] of that level *)
+  let rename_word height base word =
+    let renamable i =
+      hidden word i
+      && match reaches_codomain (base + i) (List.drop height nf_red.slices) with
+         | None -> true
+         | Some p -> hidden codomain p
+    in
+    List.mapi (fun i g -> if is_ext g && renamable i then rename_gen g else g) word
+  in
+  {
+    domain = { nf_red.domain with gens = rename_word 0 0 nf_red.domain.gens };
+    slices =
+      List.mapi
+        (fun k (slice : nf_substitution_reduction_slice) ->
+          let codomain = slice.gen.codomain in
+          let gens = rename_word (k + 1) slice.offset codomain.gens in
+          { slice with gen = { slice.gen with codomain = { codomain with gens } } })
+        nf_red.slices;
+  }
+
+let normalize (sgn: checked_signature) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
+  let nf_red = nf_red |> absorb |> collapse |> rename sgn in
   {
     nf_red with
     slices =
