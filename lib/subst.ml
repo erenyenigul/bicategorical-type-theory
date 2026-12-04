@@ -9,7 +9,7 @@ open Nf
 let cancel_ext_pi (gens : nf_substitution_gen list) : nf_substitution_gen list =
   let rec push (stack : nf_substitution_gen list) (g : nf_substitution_gen) =
     match stack, g with
-    | ({ name = TermExt _; _ } as ext) :: rest, { name = Pi; _ } ->
+    | ({ label = TermExt _; _ } as ext) :: rest, { label = Pi; _ } ->
       push rest { g with domain = ext.domain }
     | _ -> g :: stack
   in
