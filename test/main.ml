@@ -15,6 +15,7 @@ let suites =
     Fig_3_5.suite;
     Fig_3_6.suite;
   ]
+  @ Stress.suites
 
 let () =
   let total = ref 0 and failed = ref 0 in

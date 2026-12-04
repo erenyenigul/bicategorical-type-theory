@@ -45,6 +45,31 @@ let suite =
         (TermReductionEquality
            ( RightWhisker (SubRed (Var "red", Var "s"), Map (BaseTy "T", Var "rho")),
              LeftWhisker (Map (BaseTy "S", Var "rho"), SubRed (Var "red", Var "s'")) ));
+      (* map-comp on the source word of a diagram: two map wires that no node
+         touches are one wire. Whiskering (concat) and rew-red (slide) put
+         maps next to each other without merging them. *)
+      accept "map S ρ ◁ (map S τ ◁ red[s'']) ≡ (map S ρ · map S τ) ◁ red[s'']"
+        (TermReductionEquality
+           ( LeftWhisker (Map (BaseTy "S", Var "rho"), LeftWhisker (Map (BaseTy "S", Var "tau"), SubRed (Var "red", Var "s''"))),
+             LeftWhisker (Compose (Map (BaseTy "S", Var "rho"), Map (BaseTy "S", Var "tau")), SubRed (Var "red", Var "s''")) ));
+      accept "map S ρ ◁ (red[s'] ▷ map T τ) ≡ (map S ρ · map S τ) ◁ red[s'']"
+        (TermReductionEquality
+           ( LeftWhisker (Map (BaseTy "S", Var "rho"), RightWhisker (SubRed (Var "red", Var "s'"), Map (BaseTy "T", Var "tau"))),
+             LeftWhisker (Compose (Map (BaseTy "S", Var "rho"), Map (BaseTy "S", Var "tau")), SubRed (Var "red", Var "s''")) ));
+      (* vertical composition across a cut where the words differ by map-comp:
+         ∂⁺ of the first is map S ρ · map S τ · t'[s''] (two wires), ∂⁻ of the
+         second is map S (ρ • τ) · t'[s''] (one wire), so the second's slices
+         must be realigned before they are appended. Both sides keep the maps
+         unmerged in the source, so only the alignment is tested. *)
+      accept "(map S ρ ◁ map S τ ◁ red[s'']) • ((map S ρ · map S τ) ◁ red2[s'']) ≡ map S ρ ◁ map S τ ◁ (red • red2)[s'']"
+        ~extra:Signature.[ ("t''", Term (gamma, BaseTy "S", BaseTy "T")); ("red2", TermReduction (Var "t'", Var "t''")) ]
+        (TermReductionEquality
+           ( Compose
+               ( LeftWhisker (Map (BaseTy "S", Var "rho"), LeftWhisker (Map (BaseTy "S", Var "tau"), SubRed (Var "red", Var "s''"))),
+                 LeftWhisker (Compose (Map (BaseTy "S", Var "rho"), Map (BaseTy "S", Var "tau")), SubRed (Var "red2", Var "s''")) ),
+             LeftWhisker
+               ( Map (BaseTy "S", Var "rho"),
+                 LeftWhisker (Map (BaseTy "S", Var "tau"), SubRed (Compose (Var "red", Var "red2"), Var "s''")) ) ));
       accept "map-id: map T 1_s ≡ 1_{T[s]}"
         (TermEquality (Map (BaseTy "T", Id (Var "s")), Id (delta, SubTy (BaseTy "T", Var "s"))));
       accept "map-comp: map T (ρ • τ) ≡ (map T ρ)(map T τ)"
