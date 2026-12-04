@@ -16,17 +16,17 @@ let cancel_ext_pi (gens : nf_substitution_gen list) : nf_substitution_gen list =
   List.rev (List.fold_left push [] gens)
 
 (* Ext·π cancellation on a whole 1-cell: raw word → 1-cell normal form. *)
-let cancel_nf_substitution (s : nf_substitution) : nf_substitution =
+let rewrite_nf_substitution (s : nf_substitution) : nf_substitution =
   { s with gens = cancel_ext_pi s.gens }
 
 (* Composes two reductions, and then applies cancellation rule to make it in normal form. *)
 let compose_nf_substitution (nf_sub1: nf_substitution) (nf_sub2: nf_substitution) : nf_substitution =
   let gens = nf_sub1.gens @ nf_sub2.gens in
-  {
-    domain = nf_sub1.domain;
-    codomain = nf_sub2.codomain;
-    gens = cancel_ext_pi gens
-  }
+    rewrite_nf_substitution {
+      domain = nf_sub1.domain;
+      codomain = nf_sub2.codomain;
+      gens
+    }
 
 (* Only concats the generator lists without applying cancellation. It is not in normal form. Useful for diagram_of_substitution_reduction function *)
 let concat_nf_substitution (nf_sub1: nf_substitution) (nf_sub2: nf_substitution) : nf_substitution =

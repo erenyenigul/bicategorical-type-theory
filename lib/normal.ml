@@ -67,7 +67,7 @@ and compose_nf_term (sgn: checked_signature) (nf_term1: nf_term) (nf_term2: nf_t
     {
       domain = nf_term1.domain;
       codomain = nf_term2.codomain;
-      gens = normalize_term_word sgn (nf_term1.gens @ nf_term2.gens)
+      gens = rewrite_nf_term sgn (nf_term1.gens @ nf_term2.gens)
     }
 
 (** map-comp and rew-tm on a word of term generators, until neither applies:
@@ -77,7 +77,7 @@ and compose_nf_term (sgn: checked_signature) (nf_term1: nf_term) (nf_term2: nf_t
   substitution and a map is over an unsubstituted type (map-rwhisker), so a
   composite u[m] needs no special case: its map is already map T_u (ρ ▷ m).
   Terminates: rew-tm removes a (term, map) pair, map-comp a generator. *)
-and normalize_term_word (sgn: checked_signature) (gens: nf_term_gen list) : nf_term_gen list =
+and rewrite_nf_term (sgn: checked_signature) (gens: nf_term_gen list) : nf_term_gen list =
   let rec step : nf_term_gen list -> nf_term_gen list option = function
     | { label = RedMap (ty, rho); _ } :: { label = RedMap (ty', tau); _ } :: rest when ty = ty' ->
       Some ((map_nf_term ty (compose_nf_substitution_reduction sgn rho tau)).gens @ rest)
@@ -89,7 +89,7 @@ and normalize_term_word (sgn: checked_signature) (gens: nf_term_gen list) : nf_t
     | [] -> None
   in
   match step gens with
-  | Some gens -> normalize_term_word sgn gens
+  | Some gens -> rewrite_nf_term sgn gens
   | None -> gens
 
 (* rew-tm on t[s] · map T ρ, if [t_s] is t[s] with s the source of ρ and the
@@ -99,8 +99,8 @@ and normalize_term_word (sgn: checked_signature) (gens: nf_term_gen list) : nf_t
 and rew_tm (sgn: checked_signature) (t: string) (t_sub: nf_substitution) (ty_T: nf_ty) (rho: nf_substitution_reduction) :
     nf_term_gen list option =
   let t_decl = List.hd (normalize_term sgn (Var t : term)).gens in   (* t : S → T, sub = 1 *)
-  let s = cancel_nf_substitution rho.domain in
-  let s' = cancel_nf_substitution (codomain_nf_substitution_reduction rho) in
+  let s = rewrite_nf_substitution rho.domain in
+  let s' = rewrite_nf_substitution (codomain_nf_substitution_reduction rho) in
   let unsubstituted (NfBaseTy (_, u)) = is_id_substitution u in
   if t_sub = s && t_decl.codomain = ty_T && unsubstituted t_decl.domain then
     Some ((map_nf_term t_decl.domain rho).gens @ [ subst_nf_term_gen sgn t_decl s' ])
@@ -141,8 +141,8 @@ and normalize_term (sgn: checked_signature) : term -> nf_term = function
 (* map T α from normal forms; the identity term if α is one (map-id). *)
 and map_nf_term (nf_ty: nf_ty) (nf_red: nf_substitution_reduction) : nf_term =
   (* the diagram's words are raw; the types T[s], T[s'] need them cancelled *)
-  let domain = subst_nf_ty nf_ty (cancel_nf_substitution nf_red.domain) in
-  let codomain = subst_nf_ty nf_ty (cancel_nf_substitution (codomain_nf_substitution_reduction nf_red)) in
+  let domain = subst_nf_ty nf_ty (rewrite_nf_substitution nf_red.domain) in
+  let codomain = subst_nf_ty nf_ty (rewrite_nf_substitution (codomain_nf_substitution_reduction nf_red)) in
   if is_id_reduction nf_red then identity_term domain
   else
     {
