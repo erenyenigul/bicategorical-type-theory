@@ -171,7 +171,7 @@ and extend_con_nf_term (nf_tm: nf_term) : nf_substitution =
         }) nf_tm.gens
     }
 
-and normalize_substitution ?(cancel = true) (sgn: checked_signature) (sub: substitution) : nf_substitution = match sub with
+and normalize_substitution (sgn: checked_signature) (sub: substitution) : nf_substitution = match sub with
   | Id ctx -> 
     let nf_ctx = normalize_context sgn ctx in
     identity_substitution nf_ctx
@@ -188,9 +188,9 @@ and normalize_substitution ?(cancel = true) (sgn: checked_signature) (sub: subst
     }
 
   | Compose (sub1, sub2) ->
-    let nf_sub1 = normalize_substitution ~cancel sgn sub1 in
-    let nf_sub2 = normalize_substitution ~cancel sgn sub2 in
-    compose_nf_substitution ~cancel nf_sub1 nf_sub2
+    let nf_sub1 = normalize_substitution sgn sub1 in
+    let nf_sub2 = normalize_substitution sgn sub2 in
+    compose_nf_substitution nf_sub1 nf_sub2
 
   | Weaken (ctx, ty) ->
     let nf_ctx = normalize_context sgn ctx in
@@ -214,14 +214,14 @@ and compose_nf_substitution_reduction (sgn: checked_signature) (nf_red1 : nf_sub
 
 and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_substitution_reduction) =
   let shift = List.length nf_sub.gens in
-  { domain = compose_nf_substitution ~cancel:false nf_sub nf_red.domain;
+  { domain = concat_nf_substitution nf_sub nf_red.domain;
     slices = List.map (fun (slice: nf_substitution_reduction_slice) ->
       { slice with offset = slice.offset + shift }) nf_red.slices }
 
 (* Wires are raw words (~cancel:false), see compose_nf_substitution. *)
 and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_reduction -> nf_substitution_reduction = function
     | Id sub ->
-      let nf_sub = normalize_substitution ~cancel:true sgn sub in
+      let nf_sub = normalize_substitution sgn sub in
 
       identity_substitution_reduction nf_sub
 
@@ -232,8 +232,8 @@ and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_re
        representation invalid. Var s is the sole user of the wires.
       *)
       let (sub1, sub2) = lookup_substitution_reduction sgn s in
-      let nf_sub1 = normalize_substitution ~cancel:true sgn sub1 in
-      let nf_sub2 = normalize_substitution ~cancel:true sgn sub2 in
+      let nf_sub1 = normalize_substitution sgn sub1 in
+      let nf_sub2 = normalize_substitution sgn sub2 in
 
       {
         domain = nf_sub1;
@@ -255,17 +255,17 @@ and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_re
     | LeftWhisker (sub, red) ->
       (* s ◁ α: shift offsets by |s| *)
       let nf_red = diagram_of_substitution_reduction sgn red in
-      let nf_sub = normalize_substitution ~cancel:false sgn sub in
+      let nf_sub = normalize_substitution sgn sub in
 
       lwhisker_nf_substitution_reduction nf_sub nf_red
 
     | RightWhisker (red, sub) ->
       (* α ▷ s: offsets unchanged *)
       let nf_red = diagram_of_substitution_reduction sgn red in
-      let nf_sub = normalize_substitution ~cancel:false sgn sub in
+      let nf_sub = normalize_substitution sgn sub in
 
       {
-        domain = compose_nf_substitution ~cancel:false nf_red.domain nf_sub;
+        domain = concat_nf_substitution nf_red.domain nf_sub;
         slices = nf_red.slices;
       }
     | ExtendConRed red ->

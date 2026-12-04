@@ -15,6 +15,7 @@ let suites =
     Fig_3_5.suite;
     Fig_3_6.suite;
   ]
+  @ Wires.suites
   @ Stress.suites
 
 let () =
