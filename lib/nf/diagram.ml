@@ -77,11 +77,13 @@ let concat (red1: ('obj, 'gen_label, 'slice_label) reduction) (red2: ('obj, 'gen
     slices = gens 
   }
 
+(* The slice moved [n] wires to the right (left if [n] is negative). *)
+let shift (n : int) (slice : ('obj, 'gen_label, 'slice_label) slice) : ('obj, 'gen_label, 'slice_label) slice =
+  { slice with offset = slice.offset + n }
+
 let lwhisker (nf_word: ('obj, 'gen_label) nf_word) (nf_red: ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
-  let shift = List.length nf_word.gens in
   { domain = concat_word nf_word nf_red.domain;
-    slices = List.map (fun (slice: ('obj, 'gen_label, 'slice_label) slice) ->
-      { slice with offset = slice.offset + shift }) nf_red.slices }
+    slices = List.map (shift (List.length nf_word.gens)) nf_red.slices }
 
 let rwhisker (nf_red: ('obj, 'gen_label, 'slice_label) reduction) (nf_word: ('obj, 'gen_label) nf_word) : ('obj, 'gen_label, 'slice_label) reduction =
   {
@@ -90,7 +92,44 @@ let rwhisker (nf_red: ('obj, 'gen_label, 'slice_label) reduction) (nf_word: ('ob
   }
 
 (* ------------------------------------------------------------------ *)
-(* Interchange (Delpeuch & Vicary 2022)                                *)
+(* Following wires down                                                *)
+(*                                                                     *)
+(* A slice at [offset] takes the wires [offset, offset + inputs). One   *)
+(* with no inputs sits right before the wire at [offset].              *)
+(* ------------------------------------------------------------------ *)
+
+(* Where the wire at position [a] above [slices] ends: [Some p] at position
+   [p] of the codomain, [None] in a slice. *)
+let rec reaches_codomain (slices : ('obj, 'gen_label, 'slice_label) slice list) (a : int) : int option =
+  match slices with
+  | [] -> Some a
+  | slice :: lower ->
+    let ins, outs = arity slice in
+    if slice.offset + ins <= a then reaches_codomain lower (a + outs - ins)  (* left of the wire *)
+    else if slice.offset > a then reaches_codomain lower a                  (* right of the wire *)
+    else None                                                               (* consumed *)
+
+(* The slices that, below the wires [start, start + len) above [slices],
+   take only wires coming from them, by index. Slices left of the block
+   shift it; slices inside replace their inputs by their outputs in it.
+   [None] if a slice takes some block wires and some others. A slice with
+   no inputs at an edge of the block is outside it. *)
+let block (slices : ('obj, 'gen_label, 'slice_label) slice list) ~(start : int) ~(len : int) : int list option =
+  let rec go idx start len = function
+    | [] -> Some []
+    | _ when len = 0 -> Some []   (* no block wires left to take *)
+    | slice :: lower ->
+      let ins, outs = arity slice in
+      if slice.offset + ins <= start then go (idx + 1) (start + outs - ins) len lower  (* left *)
+      else if slice.offset >= start + len then go (idx + 1) start len lower         (* right *)
+      else if start <= slice.offset && slice.offset + ins <= start + len then         (* inside *)
+        Option.map (List.cons idx) (go (idx + 1) start (len + outs - ins) lower)
+      else None
+  in
+  go 0 start len slices
+
+(* ------------------------------------------------------------------ *)
+(* Interchange (Delpeuch & Vicary 2022)                              *)
 (*                                                                     *)
 (* Works on any list of slices. It only needs each generator's arity:  *)
 (* how many wires it consumes and produces.                            *)
@@ -132,7 +171,7 @@ let can_exchange (upper : ('obj, 'gen_label, 'slice_label) slice) (lower : ('obj
 
 let exchange (upper : ('obj, 'gen_label, 'slice_label) slice) (lower : ('obj, 'gen_label, 'slice_label) slice) : ('obj, 'gen_label, 'slice_label) slice * ('obj, 'gen_label, 'slice_label) slice =
   let lower_ins, lower_outs = arity lower in
-  (lower, { upper with offset = upper.offset + lower_outs - lower_ins })
+  (lower, shift (lower_outs - lower_ins) upper)
 
 (* Apply the first right exchange from the top, if any. *)
 let rec exchange_once (slices : ('obj, 'gen_label, 'slice_label) slice list) : ('obj, 'gen_label, 'slice_label) slice list option =

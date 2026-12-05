@@ -2,7 +2,6 @@
 
 open Data
 open Signature
-open Option_syntax
 
 (* ------------------------------------------------------------------ *)
 (* Substitution *)
@@ -38,25 +37,6 @@ let extend_con (red : nf_term_reduction) : nf_substitution_reduction =
 
 (* ------------------------------------------------------------------ *)
 (* Normal form *)
-
-(* The block left of a map wire: start from the domain wire at [start], right
-   before the map, and follow it down. Returns the indices of the slices that
-   only take wires of the block. [None] if a slice takes block wires and others,
-   or touches the map wire. *)
-let map_block (slices : nf_term_reduction_slice list) (start : int) : int list option =
-  (* [start, start + len) is the block at the current level; the map is at start + len *)
-  let rec go idx start len = function
-    | [] -> Some []
-    | s :: lower ->
-      let ins, outs = Diagram.arity s in
-      if s.offset + ins < start then go (idx + 1) start len lower
-      else if s.offset + ins > start + len then go (idx + 1) start len lower
-      else if start <= s.offset && s.offset + ins < start + len then
-        let+ rest = go (idx + 1) start (len + outs - ins) lower in
-        idx :: rest
-      else None
-  in
-  go 0 start 1 slices
 
 (** rew-red on a term reduction diagram, until it no longer applies:
     τ[s] ▷ map T ρ  ≡  map S ρ ◁ τ[s']     (Γ ⊢ τ : t ⇝ t', ρ : s ⇝ s' : Δ → Γ)

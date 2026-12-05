@@ -43,7 +43,7 @@ let rewrite_up ?(ok = fun _ -> true) (nf_red : nf_substitution_reduction) k a n 
       else if slice.offset >= a + n then
         (* right of the wires: shifts *)
         let+ domain, h = go a higher in
-        (domain, { slice with offset = slice.offset + delta } :: h)
+        (domain, Diagram.shift delta slice :: h)
       else if slice.offset <= a && a + n <= slice.offset + outs then
         (* produced by this slice *)
         let+ codomain = rewrite slice.codomain (a - slice.offset) in
@@ -79,7 +79,7 @@ let rewrite_down (nf_red : nf_substitution_reduction) k a n repl :
       else if slice.offset >= a + n then
         (* right of the wires: shifts *)
         let+ lower = go a lower in
-        { slice with offset = slice.offset + delta } :: lower
+        Diagram.shift delta slice :: lower
       else if slice.offset <= a && a + n <= slice.offset + ins then
         (* consumed by this slice *)
         Some ({ slice with inputs = slice.inputs + delta } :: lower)
@@ -186,16 +186,6 @@ let rec collapse (nf_red : nf_substitution_reduction) : nf_substitution_reductio
 (* Position [i] of [word] is followed by Ext … Ext π. *)
 let hidden word i = Option.is_some (rest_of_seam (List.drop i word))
 
-(* Where the wire at position [a] above [slices] ends: [Some p] at position
-   [p] of the codomain, [None] in a slice. *)
-let rec reaches_codomain a = function
-  | [] -> Some a
-  | (slice : nf_substitution_reduction_slice) :: lower ->
-    let ins, outs = Diagram.arity slice in
-    if slice.offset + ins <= a then reaches_codomain (a + outs - ins) lower  (* left of the wire *)
-    else if slice.offset > a then reaches_codomain a lower                  (* right of the wire *)
-    else None                                                               (* consumed *)
-
 (** Rename hidden term generators to their representatives. Renaming pushes
   a Γ.ρ along the wire, created and removed where the wire is hidden. So a
   wire is renamed when
@@ -218,7 +208,7 @@ let rename (conn : connectivity) (nf_red : nf_substitution_reduction) : nf_subst
   let rename_word height base word =
     let renamable i =
       hidden word i
-      && match reaches_codomain (base + i) (List.drop height nf_red.slices) with
+      && match Diagram.reaches_codomain (List.drop height nf_red.slices) (base + i) with
          | None -> true
          | Some p -> hidden codomain p
     in
