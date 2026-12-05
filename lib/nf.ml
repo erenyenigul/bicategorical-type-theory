@@ -47,8 +47,11 @@ and nf_substitution_reduction_slice = (nf_context, nf_substitution_gen_label, nf
 and nf_ty = 
   | NfBaseTy of string * nf_substitution   (* X[s], s : Δ → Γ₀ normal; X declared in Γ₀ *)
 
+(* [Gen] is a declared Γ ⊢ t : S → T under [sub] : Δ → Γ. It carries S and T,
+   so rewriting (rew-tm) needs no signature lookup. They are determined by
+   [name], so they do not change equality. *)
 and nf_term_gen_label =
-  | Gen of string * nf_substitution
+  | Gen of { name: string; sub: nf_substitution; decl_domain: nf_ty; decl_codomain: nf_ty }
   | RedMap of nf_ty * nf_substitution_reduction   (* map T α *)
 
 and nf_term_gen = (nf_ty, nf_term_gen_label) nf_gen

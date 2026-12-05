@@ -1,7 +1,11 @@
+(* 2-cells between contexts: diagrams of substitution reductions, normalized
+   modulo comprehension (absorb, collapse, rename) and interchange. *)
+
 open Nf
 open Errors
 open Option_syntax
 open Signature
+open Nf_substitution
 
 (** When we compose two substitution reductions, the first reduction's codomain
   and the second one's domain are equal as 1-cells, but not necessarily as words:
@@ -11,24 +15,7 @@ open Signature
 
 
 
-let is_ext (g : nf_substitution_gen) = match g.label with TermExt _ -> true | _ -> false
-let is_pi (g : nf_substitution_gen) = match g.label with Pi -> true | _ -> false
-
-
 let splice l start len repl = List.take start l @ repl @ List.drop (start + len) l
-
-(* The rest of a seam at the head of a word: extension wires, possibly
-   none, then a π. *)
-let rec rest_of_seam = function
-  | g :: rest when is_ext g -> Option.map (List.cons g) (rest_of_seam rest)
-  | g :: _ when is_pi g -> Some [ g ]
-  | _ -> None
-
-(* A seam at the head of a word: at least one extension wire, then a π. *)
-let seam word =
-  match rest_of_seam word with
-  | Some (_ :: _ :: _ as s) -> Some s
-  | _ -> None
 
 (** Replace the wires [a, a + n) of the word above slice [k] by [repl], where
   they were produced: in a slice's codomain, or in the domain. Slices on the
@@ -157,9 +144,6 @@ let rec absorb (nf_red : nf_substitution_reduction) : nf_substitution_reduction 
   | None -> nf_red
 
 (* ------------------------------------------------------------------ *)
-(* Normal form *)
-
-(* ------------------------------------------------------------------ *)
 (* Collapse: a seam that nothing reads part of becomes π_S *)
 
 (* Where an extension wire is directly followed by a π: the innermost seams.
@@ -185,7 +169,7 @@ let rec collapse (nf_red : nf_substitution_reduction) : nf_substitution_reductio
          nf_red.slices
   in
   let collapse_seam (height, base, word) start =
-    let cancelled = Subst.cancel_ext_pi (List.take 2 (List.drop start word)) in
+    let cancelled = cancel_ext_pi (List.take 2 (List.drop start word)) in
     let a = base + start in
     (* the consumer must take both wires; then rewrite them at the producer *)
     let* lowered = rewrite_down nf_red height a 2 cancelled in
@@ -219,13 +203,14 @@ let rec reaches_codomain a = function
      producer's output), and
   2. a slice consumes it, or it reaches the codomain hidden.
   Otherwise the label is part of the boundary or of a declared node. *)
-let rename (sgn : checked_signature) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
+let rename (conn : connectivity) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
   (* nothing reads hidden terms unless a node has π in its boundary *)
-  if not sgn.connectivity.pi_in_reduction_boundary then nf_red else
+  if not conn.pi_in_reduction_boundary then nf_red else
   let rename_gen (g : nf_substitution_gen) : nf_substitution_gen =
     match g.label with
-    | TermExt ({ label = Gen (n, sub); _ } as tm_gen) ->
-      { g with label = TermExt { tm_gen with label = Gen (representative sgn n, sub) } }
+    | TermExt ({ label = Gen t; _ } as tm_gen) ->
+      (* a class shares one declared boundary, so [decl_*] stay correct *)
+      { g with label = TermExt { tm_gen with label = Gen { t with name = representative conn t.name } } }
     | _ -> g
   in
   let codomain = (codomain_of_reduction nf_red).gens in
@@ -250,6 +235,9 @@ let rename (sgn : checked_signature) (nf_red : nf_substitution_reduction) : nf_s
         nf_red.slices;
   }
 
-let normalize (sgn: checked_signature) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
-  let nf_red = nf_red |> absorb |> collapse |> rename sgn in
+(* ------------------------------------------------------------------ *)
+(* Normal form *)
+
+let normalize (conn: connectivity) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
+  let nf_red = nf_red |> absorb |> collapse |> rename conn in
   Interchange.normalize nf_red

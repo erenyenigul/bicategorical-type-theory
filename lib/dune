@@ -1,3 +1,5 @@
 (library
  (name bicategorical_tt)
- (modules syntax errors nf subst interchange normal check signature comprehension option_syntax))
+ (modules syntax errors option_syntax signature nf interchange
+  nf_substitution nf_substitution_reduction nf_term nf_term_reduction
+  normalize check))

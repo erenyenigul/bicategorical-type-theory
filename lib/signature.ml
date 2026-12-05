@@ -129,8 +129,8 @@ let connectivity_of (sgn: signature) : connectivity =
 
 (* The representative of a term generator's class; a name that no
    reduction mentions is its own. *)
-let representative (sgn: checked_signature) (name: string) : string =
-  Option.value ~default:name (List.assoc_opt name sgn.connectivity.representative)
+let representative (conn: connectivity) (name: string) : string =
+  Option.value ~default:name (List.assoc_opt name conn.representative)
 
 (* The first term reduction that is not between single generators. *)
 let non_single_term_reduction (sgn: signature) : string option =

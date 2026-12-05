@@ -1,5 +1,4 @@
 open Errors
-open Normal
 open Syntax
 open Signature
 
@@ -49,8 +48,8 @@ and check_ty (sgn: checked_signature) : ty -> context = function
     boundary.domain
 
 and assert_ty_equality (sgn: checked_signature) (ty1: ty) (ty2: ty) : unit =
-  let nf_ty1 = normalize_ty sgn ty1 in
-  let nf_ty2 = normalize_ty sgn ty2 in
+  let nf_ty1 = Normalize.ty sgn ty1 in
+  let nf_ty2 = Normalize.ty sgn ty2 in
 
   if nf_ty1 <> nf_ty2 then
     raise_check_error (TermMismatch {
@@ -58,8 +57,8 @@ and assert_ty_equality (sgn: checked_signature) (ty1: ty) (ty2: ty) : unit =
       })
 
 and assert_context_equality (sgn: checked_signature) (ctx1: context) (ctx2: context) : unit =
-  let nf_ctx1 = normalize_context sgn ctx1 in
-  let nf_ctx2 = normalize_context sgn ctx2 in
+  let nf_ctx1 = Normalize.context sgn ctx1 in
+  let nf_ctx2 = Normalize.context sgn ctx2 in
   
   if nf_ctx1 <> nf_ctx2 then
     raise_check_error (ContextMismatch {
@@ -67,8 +66,8 @@ and assert_context_equality (sgn: checked_signature) (ctx1: context) (ctx2: cont
       })
 
 and assert_substitution_equality (sgn: checked_signature) (sub1: substitution) (sub2: substitution) : unit =
-  let nf_sub1 = normalize_substitution sgn sub1 in
-  let nf_sub2 = normalize_substitution sgn sub2 in
+  let nf_sub1 = Normalize.substitution sgn sub1 in
+  let nf_sub2 = Normalize.substitution sgn sub2 in
   
   if nf_sub1 <> nf_sub2 then
     raise_check_error (SubstitutionMismatch {
@@ -76,8 +75,8 @@ and assert_substitution_equality (sgn: checked_signature) (sub1: substitution) (
     })
 
 and assert_term_equality (sgn: checked_signature) (tm1: term) (tm2: term) : unit =
-  let nf_tm1 = normalize_term sgn tm1 in
-  let nf_tm2 = normalize_term sgn tm2 in
+  let nf_tm1 = Normalize.term sgn tm1 in
+  let nf_tm2 = Normalize.term sgn tm2 in
   
   if nf_tm1 <> nf_tm2 then
     raise_check_error (TermMismatch {
@@ -85,8 +84,8 @@ and assert_term_equality (sgn: checked_signature) (tm1: term) (tm2: term) : unit
     })
 
 and assert_substitution_reduction_equality (sgn: checked_signature) (red1: substitution_reduction) (red2: substitution_reduction) : unit = 
-  let nf_red1 = normalize_substitution_reduction sgn red1 in
-  let nf_red2 = normalize_substitution_reduction sgn red2 in
+  let nf_red1 = Normalize.substitution_reduction sgn red1 in
+  let nf_red2 = Normalize.substitution_reduction sgn red2 in
   
   if nf_red1 <> nf_red2 then
     raise_check_error (SubstitutionReductionMismatch {
@@ -94,8 +93,8 @@ and assert_substitution_reduction_equality (sgn: checked_signature) (red1: subst
     })
 
 and assert_term_reduction_equality (sgn: checked_signature) (red1: term_reduction ) (red2: term_reduction ) : unit = 
-  let nf_red1 = normalize_term_reduction sgn red1 in
-  let nf_red2 = normalize_term_reduction sgn red2 in
+  let nf_red1 = Normalize.term_reduction sgn red1 in
+  let nf_red2 = Normalize.term_reduction sgn red2 in
   
   if nf_red1 <> nf_red2 then
     raise_check_error (TermReductionMismatch {
