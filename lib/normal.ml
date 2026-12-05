@@ -297,10 +297,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let nf_red1 = diagram_of_term_reduction sgn red1 in
     let nf_red2 = diagram_of_term_reduction sgn red2 in
 
-    {
-      domain = nf_red1.domain;
-      slices = nf_red1.slices @ nf_red2.slices;
-    }
+    concat_reduction nf_red1 nf_red2
 
   | LeftWhisker (term, red) ->
     (* t ◁ α: shift offsets by |t| *)
