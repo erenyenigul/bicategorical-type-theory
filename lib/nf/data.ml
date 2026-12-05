@@ -56,9 +56,13 @@ and nf_term_gen_label =
 and nf_term_gen = (nf_ty, nf_term_gen_label) nf_gen
 and nf_term = (nf_ty, nf_term_gen_label) nf_word
 
+(* A declared Γ | S ⊢ τ : t ⇝ t' under [sub] : Δ → Γ. It carries t' as
+   declared, so rew-red can substitute it again. Determined by [name], so it
+   does not change equality. *)
 and nf_term_reduction_slice_label = {
   name: string;
   sub : nf_substitution;
+  decl_codomain : nf_term;
 }
 
 (* the context is [domain.context] *)
