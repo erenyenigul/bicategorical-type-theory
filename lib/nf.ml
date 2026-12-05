@@ -63,51 +63,55 @@ and nf_term_reduction_slice_label = {
 and nf_term_reduction = (nf_ty, nf_term_gen_label, nf_term_reduction_slice_label) reduction
 and nf_term_reduction_slice = (nf_ty, nf_term_gen_label, nf_term_reduction_slice_label) slice
 
-let codomain_nf_substitution_reduction (nf_red : nf_substitution_reduction) : nf_substitution =
+let codomain_of_reduction (nf_red : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label) nf_word =
   let step gens s =
     List.take s.offset gens @ s.codomain.gens @ List.drop (s.offset + s.inputs) gens
   in
   { nf_red.domain with gens = List.fold_left step nf_red.domain.gens nf_red.slices }
 
-let arity (s : ('obj, 'b, 'slice_label) slice) : int * int =
+let arity_of_slice (s : ('obj, 'b, 'slice_label) slice) : int * int =
   (s.inputs, List.length s.codomain.gens)
 
-let rec identity_substitution (nf_ctx: nf_context) : nf_substitution =
+let rec identity_word (obj: 'obj) : ('obj, 'gen_label) nf_word =
   {
-    domain = nf_ctx;
-    codomain = nf_ctx;
+    domain = obj;
+    codomain = obj;
     gens = [];
   }
 
-and identity_substitution_reduction (nf_sub: nf_substitution) : nf_substitution_reduction = 
+and identity_reduction (nf_word: ('obj, 'gen_label) nf_word) : ('obj, 'gen_label, 'slice_label) reduction = 
   {
-    domain = nf_sub;
+    domain = nf_word;
     slices = [];
   }
 
-and identity_term (nf_ty: nf_ty) : nf_term = 
-  {
-    domain = nf_ty;
-    codomain = nf_ty;
-    gens = [];
-  }
-
-and is_id_substitution (sub : nf_substitution) : bool =
-  sub.gens = []
-
-and is_id_term (term : nf_term) : bool =
-  term.gens = []
+and is_id_word (word : ('obj, 'gen_label) nf_word) : bool =
+  word.gens = []
 
 and is_id_reduction (red : ('obj, 'gen_label, 'slice_label) reduction) : bool =
   red.slices = []
-
-and identity_term_reduction (nf_term: nf_term) : nf_term_reduction = 
-  {
-    domain = nf_term;
-    slices = [];
-  }
 
 let context_of_ty : nf_ty -> nf_context = function
   | NfBaseTy (_, s) -> s.domain
 
 let context_of_term : nf_term -> nf_context = fun term -> context_of_ty term.domain
+
+let rec saturate_reduction (f: ('obj, 'gen_label, 'slice_label) reduction -> ('obj, 'gen_label, 'slice_label) reduction option) (red : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
+  match f red with
+  | Some red' -> saturate_reduction f red'
+  | None -> red
+
+let concat_word (word1: ('obj, 'gen_label) nf_word) (word2: ('obj, 'gen_label) nf_word) : ('obj, 'gen_label) nf_word =
+  let gens = word1.gens @ word2.gens in
+  { 
+    domain = word1.domain; 
+    codomain = word2.codomain; 
+    gens 
+  } 
+
+let concat_reduction (red1: ('obj, 'gen_label, 'slice_label) reduction) (red2: ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
+  let gens = red1.slices @ red2.slices in
+  { 
+    domain = red1.domain; 
+    slices = gens 
+  }

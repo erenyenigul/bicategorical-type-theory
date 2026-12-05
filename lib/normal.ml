@@ -7,11 +7,11 @@ open Option_syntax
 
 (* X declared in Γ₀ is X[1_Γ₀]: the identity records Γ₀. *)
 let rec normalize_ty (sgn: checked_signature) : ty -> nf_ty = function
-  | BaseTy x -> NfBaseTy (x, identity_substitution (normalize_context sgn (lookup_type sgn x)))
+  | BaseTy x -> NfBaseTy (x, identity_word (normalize_context sgn (lookup_type sgn x)))
   | SubTy (t, sub) ->  subst_nf_ty (normalize_ty sgn t) (normalize_substitution sgn sub)
 
 and subst_nf_term_gen (sgn: checked_signature) (gen: nf_term_gen) (sub: nf_substitution) : nf_term_gen = 
-  if is_id_substitution sub then gen
+  if is_id_word sub then gen
   else
     match gen.label with
     | Gen (n, gen_sub) ->
@@ -28,7 +28,7 @@ and subst_nf_term_gen (sgn: checked_signature) (gen: nf_term_gen) (sub: nf_subst
       }
 
 and subst_nf_term (sgn: checked_signature) (t: nf_term) (sub: nf_substitution) : nf_term = 
-  if is_id_substitution sub then t
+  if is_id_word sub then t
   else
   { 
     domain = subst_nf_ty t.domain sub; 
@@ -41,7 +41,7 @@ and subst_nf_term_reduction_slice
     (slice: nf_term_reduction_slice) 
     (sub: nf_substitution) : nf_term_reduction_slice =
   (* offsets unchanged: each generator maps to one generator *)
-  if is_id_substitution sub then slice
+  if is_id_word sub then slice
   else
   {
     slice with   
@@ -53,7 +53,7 @@ and subst_nf_term_reduction_slice
   }
 
 and subst_nf_term_reduction (sgn: checked_signature) (red: nf_term_reduction) (sub: nf_substitution) : nf_term_reduction =
-  if is_id_substitution sub then red
+  if is_id_word sub then red
   else
   {
     domain = subst_nf_term sgn red.domain sub;
@@ -61,14 +61,7 @@ and subst_nf_term_reduction (sgn: checked_signature) (red: nf_term_reduction) (s
   }
 
 and compose_nf_term (sgn: checked_signature) (nf_term1: nf_term) (nf_term2: nf_term) : nf_term = 
-  if is_id_term nf_term1 then nf_term2
-  else if is_id_term nf_term2 then nf_term1
-  else
-    {
-      domain = nf_term1.domain;
-      codomain = nf_term2.codomain;
-      gens = rewrite_nf_term sgn (nf_term1.gens @ nf_term2.gens)
-    }
+  rewrite_nf_term sgn (concat_word nf_term1 nf_term2)
 
 (** map-comp and rew-tm on a word of term generators, until neither applies:
     map T ρ · map T τ  →  map T (ρ • τ)                                     (map-comp)
@@ -77,7 +70,7 @@ and compose_nf_term (sgn: checked_signature) (nf_term1: nf_term) (nf_term2: nf_t
   substitution and a map is over an unsubstituted type (map-rwhisker), so a
   composite u[m] needs no special case: its map is already map T_u (ρ ▷ m).
   Terminates: rew-tm removes a (term, map) pair, map-comp a generator. *)
-and rewrite_nf_term (sgn: checked_signature) (gens: nf_term_gen list) : nf_term_gen list =
+and rewrite_nf_term (sgn: checked_signature) (term: nf_term) : nf_term =
   let rec step : nf_term_gen list -> nf_term_gen list option = function
     | { label = RedMap (ty, rho); _ } :: { label = RedMap (ty', tau); _ } :: rest when ty = ty' ->
       Some ((map_nf_term ty (compose_nf_substitution_reduction sgn rho tau)).gens @ rest)
@@ -88,9 +81,9 @@ and rewrite_nf_term (sgn: checked_signature) (gens: nf_term_gen list) : nf_term_
     | g :: rest -> Option.map (List.cons g) (step rest)
     | [] -> None
   in
-  match step gens with
-  | Some gens -> rewrite_nf_term sgn gens
-  | None -> gens
+  match step term.gens with
+  | Some gens -> rewrite_nf_term sgn { term with gens }
+  | None -> term
 
 (* rew-tm on t[s] · map T ρ, if [t_s] is t[s] with s the source of ρ and the
    declared t : S → T. Only when S is declared in Γ itself (S = X[1]): a map
@@ -100,8 +93,8 @@ and rew_tm (sgn: checked_signature) (t: string) (t_sub: nf_substitution) (ty_T: 
     nf_term_gen list option =
   let t_decl = List.hd (normalize_term sgn (Var t : term)).gens in   (* t : S → T, sub = 1 *)
   let s = rewrite_nf_substitution rho.domain in
-  let s' = rewrite_nf_substitution (codomain_nf_substitution_reduction rho) in
-  let unsubstituted (NfBaseTy (_, u)) = is_id_substitution u in
+  let s' = rewrite_nf_substitution (codomain_of_reduction rho) in
+  let unsubstituted (NfBaseTy (_, u)) = is_id_word u in
   if t_sub = s && t_decl.codomain = ty_T && unsubstituted t_decl.domain then
     Some ((map_nf_term t_decl.domain rho).gens @ [ subst_nf_term_gen sgn t_decl s' ])
   else None
@@ -109,7 +102,7 @@ and rew_tm (sgn: checked_signature) (t: string) (t_sub: nf_substitution) (ty_T: 
 and normalize_term (sgn: checked_signature) : term -> nf_term = function
   | Id (ctx, ty) -> 
     let nf_ty = normalize_ty sgn ty in
-    identity_term nf_ty
+    identity_word nf_ty
 
   | Var s ->
     let (ctx, ty1, ty2) = lookup_term sgn s in
@@ -119,7 +112,7 @@ and normalize_term (sgn: checked_signature) : term -> nf_term = function
     { 
       domain = nf_ty1; codomain = nf_ty2; 
       gens = [{
-        label = Gen (s , identity_substitution nf_ctx); 
+        label = Gen (s , identity_word nf_ctx); 
         domain = nf_ty1; codomain = nf_ty2 
       }] 
     }
@@ -142,8 +135,8 @@ and normalize_term (sgn: checked_signature) : term -> nf_term = function
 and map_nf_term (nf_ty: nf_ty) (nf_red: nf_substitution_reduction) : nf_term =
   (* the diagram's words are raw; the types T[s], T[s'] need them cancelled *)
   let domain = subst_nf_ty nf_ty (rewrite_nf_substitution nf_red.domain) in
-  let codomain = subst_nf_ty nf_ty (rewrite_nf_substitution (codomain_nf_substitution_reduction nf_red)) in
-  if is_id_reduction nf_red then identity_term domain
+  let codomain = subst_nf_ty nf_ty (rewrite_nf_substitution (codomain_of_reduction nf_red)) in
+  if is_id_reduction nf_red then identity_word domain
   else
     {
       domain;
@@ -174,7 +167,7 @@ and extend_con_nf_term (nf_tm: nf_term) : nf_substitution =
 and normalize_substitution (sgn: checked_signature) (sub: substitution) : nf_substitution = match sub with
   | Id ctx -> 
     let nf_ctx = normalize_context sgn ctx in
-    identity_substitution nf_ctx
+    identity_word nf_ctx
 
   | Var s ->
     let (ctx1, ctx2) = lookup_substitution sgn s in
@@ -214,16 +207,15 @@ and compose_nf_substitution_reduction (sgn: checked_signature) (nf_red1 : nf_sub
 
 and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_substitution_reduction) =
   let shift = List.length nf_sub.gens in
-  { domain = concat_nf_substitution nf_sub nf_red.domain;
+  { domain = concat_word nf_sub nf_red.domain;
     slices = List.map (fun (slice: nf_substitution_reduction_slice) ->
       { slice with offset = slice.offset + shift }) nf_red.slices }
 
-(* Wires are raw words (~cancel:false), see compose_nf_substitution. *)
 and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_reduction -> nf_substitution_reduction = function
     | Id sub ->
       let nf_sub = normalize_substitution sgn sub in
 
-      identity_substitution_reduction nf_sub
+      identity_reduction nf_sub
 
     | Var s ->
       (**
@@ -265,7 +257,7 @@ and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_re
       let nf_sub = normalize_substitution sgn sub in
 
       {
-        domain = concat_nf_substitution nf_red.domain nf_sub;
+        domain = concat_word nf_red.domain nf_sub;
         slices = nf_red.slices;
       }
     | ExtendConRed red ->
@@ -290,7 +282,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
   | Id term ->
     let nf_term = normalize_term sgn term in
 
-    identity_term_reduction nf_term
+    identity_reduction nf_term
 
   | Var s ->
     let (term1, term2) = lookup_term_reduction sgn s in
@@ -304,7 +296,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
           inputs = List.length nf_term1.gens;
           codomain = nf_term2;
           label = {
-           sub = identity_substitution (context_of_term nf_term1);
+            sub = identity_word (context_of_term nf_term1);
             name = s;
           };
         }]
@@ -326,7 +318,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let shift = List.length nf_term.gens in
 
     {
-      domain = concat_nf_term nf_term nf_red.domain;
+      domain = concat_word nf_term nf_red.domain;
       slices = List.map (fun (slice: nf_term_reduction_slice) : nf_term_reduction_slice ->
         { slice with offset = slice.offset + shift }) nf_red.slices;
     }
@@ -337,7 +329,7 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let nf_term = normalize_term sgn term in
 
     {
-      domain = concat_nf_term nf_red.domain nf_term;
+      domain = concat_word nf_red.domain nf_term;
       slices = nf_red.slices;
     }
 
@@ -347,11 +339,6 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
 
     subst_nf_term_reduction sgn nf_red nf_sub
 
-(* The wires of a whiskered diagram are the two words side by side. Unlike
-   compose_nf_term, no rewriting: the slices' offsets count these wires. *)
-and concat_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term =
-  { nf_term1 with codomain = nf_term2.codomain; gens = nf_term1.gens @ nf_term2.gens }
-
 (** rew-red on a term reduction diagram, until it no longer applies:
     τ[s] ▷ map T ρ  ≡  map S ρ ◁ τ[s']     (Γ ⊢ τ : t ⇝ t', ρ : s ⇝ s' : Δ → Γ)
   A map wire of the domain that no node touches passes the block to its
@@ -359,7 +346,9 @@ and concat_nf_term (nf_term1: nf_term) (nf_term2: nf_term) : nf_term =
   wires coming from it. The map then becomes map S ρ (rew-tm on the wire),
   and the block's nodes go from s to s' and shift right by one. *)
 and slide_maps (sgn: checked_signature) (d: nf_term_reduction) : nf_term_reduction =
-  failwith "always be compiling"
+  failwith "lol"
+  
+
   
 (* The block left of a map wire: start from the domain wire at [start], right
    before the map, and follow it down. Returns the indices of the slices that
@@ -370,7 +359,7 @@ and map_block (slices: nf_term_reduction_slice list) (start: int) : int list opt
   let rec go idx start len = function
     | [] -> Some []
     | s :: lower ->
-      let ins, outs = arity s in
+      let ins, outs = arity_of_slice s in
       if s.offset + ins < start then go (idx + 1) start len lower
       else if s.offset + ins > start + len then go (idx + 1) start len lower
       else if start <= s.offset && s.offset + ins < start + len then 

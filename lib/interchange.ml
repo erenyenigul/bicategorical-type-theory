@@ -19,7 +19,7 @@ let is_boundary_connected (d : ('obj, 'gen_label, 'slice_label) reduction) : boo
   let rec find v = if parent.(v) = v then v else find parent.(v) in
   let union a b = parent.(find a) <- find b in
   let step (k, cut) s =
-    let ins, outs = arity s in
+    let ins, outs = arity_of_slice s in
     List.iter (union k) (List.take ins (List.drop s.offset cut));
     let cut =
       List.take s.offset cut
@@ -38,11 +38,11 @@ let is_boundary_connected (d : ('obj, 'gen_label, 'slice_label) reduction) : boo
    outputs. [lower] moves up and keeps its offset; [upper] moves down and
    shifts by how much [lower] changes the width. *)
 let can_exchange (upper : ('obj, 'gen_label, 'slice_label) slice) (lower : ('obj, 'gen_label, 'slice_label) slice) : bool =
-  let lower_ins, _ = arity lower in
+  let lower_ins, _ = arity_of_slice lower in
   upper.offset >= lower.offset + lower_ins
 
 let exchange (upper : ('obj, 'gen_label, 'slice_label) slice) (lower : ('obj, 'gen_label, 'slice_label) slice) : ('obj, 'gen_label, 'slice_label) slice * ('obj, 'gen_label, 'slice_label) slice =
-  let lower_ins, lower_outs = arity lower in
+  let lower_ins, lower_outs = arity_of_slice lower in
   (lower, { upper with offset = upper.offset + lower_outs - lower_ins })
 
 (* Apply the first right exchange from the top, if any. *)

@@ -21,21 +21,7 @@ let rewrite_nf_substitution (s : nf_substitution) : nf_substitution =
 
 (* Composes two reductions, and then applies cancellation rule to make it in normal form. *)
 let compose_nf_substitution (nf_sub1: nf_substitution) (nf_sub2: nf_substitution) : nf_substitution =
-  let gens = nf_sub1.gens @ nf_sub2.gens in
-    rewrite_nf_substitution {
-      domain = nf_sub1.domain;
-      codomain = nf_sub2.codomain;
-      gens
-    }
-
-(* Only concats the generator lists without applying cancellation. It is not in normal form. Useful for diagram_of_substitution_reduction function *)
-let concat_nf_substitution (nf_sub1: nf_substitution) (nf_sub2: nf_substitution) : nf_substitution =
-  let gens = nf_sub1.gens @ nf_sub2.gens in
-  {
-    domain = nf_sub1.domain;
-    codomain = nf_sub2.codomain;
-    gens = gens
-  }
+  rewrite_nf_substitution (concat_word nf_sub1 nf_sub2)
 
 (* X[s][u] = X[u·s]. Composing with cancel also normalizes a raw [u]. *)
 let subst_nf_ty (ty: nf_ty) (u: nf_substitution) : nf_ty =
