@@ -1,11 +1,11 @@
 (* 2-cells between contexts: diagrams of substitution reductions, normalized
    modulo comprehension (absorb, collapse, rename) and interchange. *)
 
-open Nf
+open Data
 open Errors
 open Option_syntax
 open Signature
-open Nf_substitution
+open Substitution
 
 (** When we compose two substitution reductions, the first reduction's codomain
   and the second one's domain are equal as 1-cells, but not necessarily as words:
@@ -35,7 +35,7 @@ let rewrite_up ?(ok = fun _ -> true) (nf_red : nf_substitution_reduction) k a n 
       let+ domain = rewrite nf_red.domain a in
       (domain, [])
     | (slice : ('obj, 'gen_label, 'slice_label) slice) :: higher ->
-      let ins, outs = arity_of_slice slice in
+      let ins, outs = Diagram.arity slice in
       if slice.offset + outs <= a then
         (* left of the wires: above it, they are [ins - outs] further *)
         let+ domain, h = go (a + ins - outs) higher in
@@ -71,7 +71,7 @@ let rewrite_down (nf_red : nf_substitution_reduction) k a n repl :
   let rec go a = function
     | [] -> Some []  (* the wires reach the codomain *)
     | (slice : ('obj, 'gen_label, 'slice_label) slice) :: lower ->
-      let ins, outs = arity_of_slice slice in
+      let ins, outs = Diagram.arity slice in
       if slice.offset + ins <= a then
         (* left of the wires: below it, they are [outs - ins] further *)
         let+ lower = go (a + outs - ins) lower in
@@ -101,7 +101,7 @@ let fix_lower (nf_red : nf_substitution_reduction) (j : int) (seam : nf_substitu
    it cancels to: that π is lifted to the seam. *)
 let rec compose (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) :
     nf_substitution_reduction =
-    let codomain = codomain_of_reduction nf_red1 in
+    let codomain = Diagram.codomain nf_red1 in
     let domain = nf_red2.domain in
 
     let rec first_mismatch i = function
@@ -191,7 +191,7 @@ let hidden word i = Option.is_some (rest_of_seam (List.drop i word))
 let rec reaches_codomain a = function
   | [] -> Some a
   | (slice : nf_substitution_reduction_slice) :: lower ->
-    let ins, outs = arity_of_slice slice in
+    let ins, outs = Diagram.arity slice in
     if slice.offset + ins <= a then reaches_codomain (a + outs - ins) lower  (* left of the wire *)
     else if slice.offset > a then reaches_codomain a lower                  (* right of the wire *)
     else None                                                               (* consumed *)
@@ -213,7 +213,7 @@ let rename (conn : connectivity) (nf_red : nf_substitution_reduction) : nf_subst
       { g with label = TermExt { tm_gen with label = Gen { t with name = representative conn t.name } } }
     | _ -> g
   in
-  let codomain = (codomain_of_reduction nf_red).gens in
+  let codomain = (Diagram.codomain nf_red).gens in
   (* [word] is stored above slice [height], at position [base] of that level *)
   let rename_word height base word =
     let renamable i =
@@ -240,4 +240,4 @@ let rename (conn : connectivity) (nf_red : nf_substitution_reduction) : nf_subst
 
 let normalize (conn: connectivity) (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
   let nf_red = nf_red |> absorb |> collapse |> rename conn in
-  Interchange.normalize nf_red
+  Diagram.normalize_interchange nf_red

@@ -1,6 +1,6 @@
 (* 2-cells between terms: diagrams of term reductions. *)
 
-open Nf
+open Data
 open Signature
 open Option_syntax
 
@@ -10,16 +10,16 @@ open Option_syntax
 let subst_slice (conn : connectivity) (slice : nf_term_reduction_slice) (sub : nf_substitution) :
     nf_term_reduction_slice =
   (* offsets unchanged: each generator maps to one generator *)
-  if is_id_word sub then slice
+  if Diagram.is_id_word sub then slice
   else
     { slice with
-      label = { slice.label with sub = Nf_substitution.compose sub slice.label.sub };
-      codomain = Nf_term.subst conn slice.codomain sub }
+      label = { slice.label with sub = Substitution.compose sub slice.label.sub };
+      codomain = Term.subst conn slice.codomain sub }
 
 let subst (conn : connectivity) (red : nf_term_reduction) (sub : nf_substitution) : nf_term_reduction =
-  if is_id_word sub then red
+  if Diagram.is_id_word sub then red
   else
-    { domain = Nf_term.subst conn red.domain sub;
+    { domain = Term.subst conn red.domain sub;
       slices = List.map (fun s -> subst_slice conn s sub) red.slices }
 
 (* ------------------------------------------------------------------ *)
@@ -27,13 +27,13 @@ let subst (conn : connectivity) (red : nf_term_reduction) (sub : nf_substitution
 
 let extend_con (red : nf_term_reduction) : nf_substitution_reduction =
   {
-    domain = Nf_term.extend_con red.domain;
+    domain = Term.extend_con red.domain;
     slices = List.map (fun (slice : nf_term_reduction_slice) : nf_substitution_reduction_slice ->
       { offset = slice.offset;
         label = RedExt slice.label;
         (* one extension wire per term generator *)
         inputs = slice.inputs;
-        codomain = Nf_term.extend_con slice.codomain }) red.slices;
+        codomain = Term.extend_con slice.codomain }) red.slices;
   }
 
 (* ------------------------------------------------------------------ *)
@@ -48,7 +48,7 @@ let map_block (slices : nf_term_reduction_slice list) (start : int) : int list o
   let rec go idx start len = function
     | [] -> Some []
     | s :: lower ->
-      let ins, outs = arity_of_slice s in
+      let ins, outs = Diagram.arity s in
       if s.offset + ins < start then go (idx + 1) start len lower
       else if s.offset + ins > start + len then go (idx + 1) start len lower
       else if start <= s.offset && s.offset + ins < start + len then
@@ -68,4 +68,4 @@ let slide_maps (_conn : connectivity) (_d : nf_term_reduction) : nf_term_reducti
   failwith "lol"
 
 let normalize (conn : connectivity) (d : nf_term_reduction) : nf_term_reduction =
-  Interchange.normalize (slide_maps conn d)
+  Diagram.normalize_interchange (slide_maps conn d)

@@ -1,5 +1,4 @@
+(include_subdirs qualified)
+
 (library
- (name bicategorical_tt)
- (modules syntax errors option_syntax signature nf interchange
-  nf_substitution nf_substitution_reduction nf_term nf_term_reduction
-  normalize check))
+ (name bicategorical_tt))

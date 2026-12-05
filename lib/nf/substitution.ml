@@ -1,6 +1,6 @@
 (* 1-cells between contexts: words of substitution generators. *)
 
-open Nf
+open Data
 
 let is_ext (g : nf_substitution_gen) = match g.label with TermExt _ -> true | _ -> false
 let is_pi (g : nf_substitution_gen) = match g.label with Pi -> true | _ -> false
@@ -24,12 +24,7 @@ let cancel (s : nf_substitution) : nf_substitution =
 
 (* Concatenation, then cancellation. *)
 let compose (s1 : nf_substitution) (s2 : nf_substitution) : nf_substitution =
-  cancel (concat_word s1 s2)
-
-(* X[s][u] = X[u·s]. Composing with cancel also normalizes a raw [u]. *)
-let subst_ty (ty : nf_ty) (u : nf_substitution) : nf_ty =
-  match ty with
-  | NfBaseTy (x, s) -> NfBaseTy (x, compose u s)
+  cancel (Diagram.concat_word s1 s2)
 
 (* ------------------------------------------------------------------ *)
 (* Seams: Ext g₁ … Ext gₙ · π_T, a word that cancels to π_S *)

@@ -9,7 +9,7 @@ let sub2 : substitution = Var "y"
 let sub_red1 : substitution_reduction = Var "rho"
 
 (* Declarations, in dependency order. *)
-let declarations : (string * Signature.entry) list = [
+let declarations : Signature.signature = [
   ("A", Type Nil);
   ("B", Type ctx1);
   ("x", Substitution (ctx1, ctx2));
