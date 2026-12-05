@@ -1,7 +1,6 @@
 open Syntax
 open Nf
 open Subst
-open Interchange
 open Signature
 open Option_syntax
 
