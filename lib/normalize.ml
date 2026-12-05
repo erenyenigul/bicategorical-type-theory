@@ -93,10 +93,12 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     let nf_term2 = term sgn term2 in
     { domain = nf_term1;
       slices = [ { offset = 0; inputs = List.length nf_term1.gens; codomain = nf_term2;
-                   label = { name = s; sub = Nf.Diagram.identity_word (Nf.Term.context nf_term1) } } ] }
+                   label = { name = s; sub = Nf.Diagram.identity_word (Nf.Term.context nf_term1);
+                             decl_codomain = nf_term2 } } ] }
 
   | Compose (red1, red2) ->
-    Nf.Diagram.concat (diagram_of_term_reduction sgn red1) (diagram_of_term_reduction sgn red2)
+    Nf.Term_reduction.compose sgn.connectivity
+      (diagram_of_term_reduction sgn red1) (diagram_of_term_reduction sgn red2)
 
   | LeftWhisker (tm, red) ->
     Nf.Diagram.lwhisker (term sgn tm) (diagram_of_term_reduction sgn red)

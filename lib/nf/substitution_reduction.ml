@@ -7,113 +7,28 @@ open Option_syntax
 open Signature
 open Substitution
 
-(** When we compose two substitution reductions, the first reduction's codomain
-  and the second one's domain are equal as 1-cells, but not necessarily as words:
-  one side may have the cancelled wire π_S where the other has the seam
-  Ext g₁ … Ext gₙ · π_T. The side with π_S is lifted to the seam (the other side
-  forces the hidden term), then the slices are concatenated. *)
-
-(** Replace the wires [a, a + n) of the word above slice [k] by [repl], where
-  they were produced: in a slice's codomain, or in the domain. Slices on the
-  way that lie right of the wires shift by the change in width.
-  [None] if the wires come from more than one place, or if [ok] rejects what
-  follows them in the producer's output. *)
-let rewrite_up ?(ok = fun _ -> true) (nf_red : nf_substitution_reduction) k a n repl :
-    nf_substitution_reduction option =
-  let delta = List.length repl - n in
-  let rewrite (sub : nf_substitution) pos =
-    if ok (List.drop (pos + n) sub.gens) then Some (Diagram.splice_word sub pos n repl)
-    else None
-  in
-  (* slices above [k], bottom-up; [a] is the wires' position below the current slice *)
-  let rec go a = function
-    | [] ->
-      let+ domain = rewrite nf_red.domain a in
-      (domain, [])
-    | (slice : ('obj, 'gen_label, 'slice_label) slice) :: higher ->
-      let ins, outs = Diagram.arity slice in
-      if slice.offset + outs <= a then
-        (* left of the wires: above it, they are [ins - outs] further *)
-        let+ domain, h = go (a + ins - outs) higher in
-        (domain, slice :: h)
-      else if slice.offset >= a + n then
-        (* right of the wires: shifts *)
-        let+ domain, h = go a higher in
-        (domain, Diagram.shift delta slice :: h)
-      else if slice.offset <= a && a + n <= slice.offset + outs then
-        (* produced by this slice *)
-        let+ codomain = rewrite slice.codomain (a - slice.offset) in
-        (nf_red.domain, { slice with codomain } :: higher)
-      else None
-  in
-  let+ domain, higher = go a (List.rev (List.take k nf_red.slices)) in
-  { domain; slices = List.rev higher @ List.drop k nf_red.slices }
-
-(** Lift the wire at position [i] of the codomain of [nf_red] to [seam].
-  A single wire always has one producer. *)
-let fix_upper (nf_red : nf_substitution_reduction) (i : int) (seam : nf_substitution_gen list) :
+(** Vertical composition. The first reduction's codomain and the second one's
+  domain are equal as 1-cells, but not necessarily as words: one side may have
+  the cancelled wire π_S where the other has the seam Ext g₁ … Ext gₙ · π_T.
+  Both cancel to the same word (typing), so where they first differ, the side
+  with an extension wire has the seam and the other side has the π it cancels
+  to: that π is lifted to the seam (the other side forces the hidden term). *)
+let compose (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) :
     nf_substitution_reduction =
-  Option.get (rewrite_up nf_red (List.length nf_red.slices) i 1 seam)
-
-(** The mirror of [rewrite_up]: follow the wires [a, a + n) of the word above
-  slice [k] down to the slice that consumes them, which then takes
-  [List.length repl - n] more inputs. Slices on the way that lie right of the
-  wires shift by that change. The wires themselves are replaced by the caller,
-  where they are produced. [None] if they go to more than one place. *)
-let rewrite_down (nf_red : nf_substitution_reduction) k a n repl :
-    nf_substitution_reduction option =
-  let delta = List.length repl - n in
-  (* slices from [k] down; [a] is the wires' position above the current slice *)
-  let rec go a = function
-    | [] -> Some []  (* the wires reach the codomain *)
-    | (slice : ('obj, 'gen_label, 'slice_label) slice) :: lower ->
-      let ins, outs = Diagram.arity slice in
-      if slice.offset + ins <= a then
-        (* left of the wires: below it, they are [outs - ins] further *)
-        let+ lower = go (a + outs - ins) lower in
-        slice :: lower
-      else if slice.offset >= a + n then
-        (* right of the wires: shifts *)
-        let+ lower = go a lower in
-        Diagram.shift delta slice :: lower
-      else if slice.offset <= a && a + n <= slice.offset + ins then
-        (* consumed by this slice *)
-        Some ({ slice with inputs = slice.inputs + delta } :: lower)
-      else None
+  let lift upper lower =
+    let lifted =
+      match upper, lower with
+      | g :: _, h :: _ when is_ext g && is_pi h -> let+ s = seam upper in `Lower s
+      | g :: _, h :: _ when is_pi g && is_ext h -> let+ s = seam lower in `Upper s
+      | _ -> None
+    in
+    match lifted with
+    | Some side -> side
+    | None ->
+      raise_check_error (Unsupported "the two sides of a composition hide different terms in a seam; \
+         equating them needs a reduction between them")
   in
-  let+ lower = go a (List.drop k nf_red.slices) in
-  { nf_red with slices = List.take k nf_red.slices @ lower }
-
-(** Lift the wire at position [j] of the domain of [nf_red] to [seam]: replace
-  it in the domain, and let its consumer take the extra wires. A single wire
-  always goes to one place. *)
-let fix_lower (nf_red : nf_substitution_reduction) (j : int) (seam : nf_substitution_gen list) :
-    nf_substitution_reduction =
-  let lowered = Option.get (rewrite_down nf_red 0 j 1 seam) in
-  { lowered with domain = Diagram.splice_word lowered.domain j 1 seam }
-
-(* Both words cancel to the same word (typing). So where they first differ,
-   the side with an extension wire has the seam and the other side has the π
-   it cancels to: that π is lifted to the seam. *)
-let rec compose (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) :
-    nf_substitution_reduction =
-    let codomain = Diagram.codomain nf_red1 in
-    let domain = nf_red2.domain in
-
-    let rec first_mismatch i = function
-    | g1 :: upper, g2 :: lower when g1 = g2 -> first_mismatch (i + 1) (upper, lower)
-    | [], [] -> None
-    | upper, lower -> Some (i, upper, lower)
-  in
-  match first_mismatch 0 (codomain.gens, domain.gens) with
-  | None -> { domain = nf_red1.domain; slices = nf_red1.slices @ nf_red2.slices }
-  | Some (i, (g :: _ as upper), h :: _) when is_ext g && is_pi h ->
-    compose nf_red1 (fix_lower nf_red2 i (Option.get (seam upper)))
-  | Some (i, g :: _, (h :: _ as lower)) when is_pi g && is_ext h ->
-    compose (fix_upper nf_red1 i (Option.get (seam lower))) nf_red2
-  | Some _ ->
-    raise_check_error (Unsupported "the two sides of a composition hide different terms in a seam; \
-       equating them needs a reduction between them")
+  Diagram.align lift nf_red1 nf_red2
 
 (* ------------------------------------------------------------------ *)
 (* Absorption: Γ.r ▷ π ≡ 1 (extend-con-Red) *)
@@ -124,20 +39,21 @@ let rec compose (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution
   boundary as a 1-cell, and the node is deleted. Removing one node can make
   another absorbable, so this repeats until none is left; it terminates
   because each step removes a slice. *)
-let rec absorb (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
-  let absorb_slice k (slice : nf_substitution_reduction_slice) =
-    match slice.label with
-    | RedExt _ when slice.inputs > 0 -> (
-      let followed_by_seam rest = Option.is_some (rest_of_seam rest) in
-      let inputs = slice.inputs and outputs = slice.codomain.gens in
-      let+ absorbed = rewrite_up ~ok:followed_by_seam nf_red k slice.offset inputs outputs in
-      { absorbed with slices = List.filteri (fun i _ -> i <> k) absorbed.slices })
-    | _ -> None
+let absorb : nf_substitution_reduction -> nf_substitution_reduction =
+  let step (nf_red : nf_substitution_reduction) =
+    let absorb_slice k (slice : nf_substitution_reduction_slice) =
+      match slice.label with
+      | RedExt _ when slice.inputs > 0 -> (
+        let followed_by_seam rest = Option.is_some (rest_of_seam rest) in
+        let inputs = slice.inputs and outputs = slice.codomain.gens in
+        let+ absorbed = Diagram.rewrite_up ~ok:followed_by_seam nf_red k slice.offset inputs outputs in
+        { absorbed with slices = List.filteri (fun i _ -> i <> k) absorbed.slices })
+      | _ -> None
+    in
+    (* the first slice that can be absorbed *)
+    List.find_mapi absorb_slice nf_red.slices
   in
-  (* stops at the first slice that can be absorbed *)
-  match List.find_mapi absorb_slice nf_red.slices with
-  | Some absorbed -> absorb absorbed
-  | None -> nf_red
+  Diagram.saturate step
 
 (* ------------------------------------------------------------------ *)
 (* Collapse: a seam that nothing reads part of becomes π_S *)
@@ -156,25 +72,26 @@ let rec seams ?(i = 0) = function
   so it is replaced by the wire π_S it cancels to, in the producer's output,
   and the consumer takes one wire instead of two. Terminates: each step
   removes a wire. *)
-let rec collapse (nf_red : nf_substitution_reduction) : nf_substitution_reduction =
-  (* each producer's output word, the height below it, and its position there *)
-  let producers =
-    (0, 0, nf_red.domain.gens)
-    :: List.mapi
-         (fun p (slice : nf_substitution_reduction_slice) -> (p + 1, slice.offset, slice.codomain.gens))
-         nf_red.slices
+let collapse : nf_substitution_reduction -> nf_substitution_reduction =
+  let step (nf_red : nf_substitution_reduction) =
+    (* each producer's output word, the height below it, and its position there *)
+    let producers =
+      (0, 0, nf_red.domain.gens)
+      :: List.mapi
+           (fun p (slice : nf_substitution_reduction_slice) -> (p + 1, slice.offset, slice.codomain.gens))
+           nf_red.slices
+    in
+    let collapse_seam (height, base, word) start =
+      let cancelled = cancel_ext_pi (List.take 2 (List.drop start word)) in
+      let a = base + start in
+      (* the consumer must take both wires; then rewrite them at the producer *)
+      let* lowered = Diagram.rewrite_down nf_red height a 2 cancelled in
+      Diagram.rewrite_up lowered height a 2 cancelled
+    in
+    let collapse_in ((_, _, word) as producer) = List.find_map (collapse_seam producer) (seams word) in
+    List.find_map collapse_in producers
   in
-  let collapse_seam (height, base, word) start =
-    let cancelled = cancel_ext_pi (List.take 2 (List.drop start word)) in
-    let a = base + start in
-    (* the consumer must take both wires; then rewrite them at the producer *)
-    let* lowered = rewrite_down nf_red height a 2 cancelled in
-    rewrite_up lowered height a 2 cancelled
-  in
-  let collapse_in ((_, _, word) as producer) = List.find_map (collapse_seam producer) (seams word) in
-  match List.find_map collapse_in producers with
-  | Some collapsed -> collapse collapsed
-  | None -> nf_red
+  Diagram.saturate step
 
 (* ------------------------------------------------------------------ *)
 (* Renaming hidden terms: Γ.ρ ▷ (Ext … π) ≡ 1 (extend-con-Red) *)

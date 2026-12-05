@@ -69,7 +69,8 @@ let maps =
   let gamma = Extend (BaseTy "A", Nil) in
   let delta = Extend (BaseTy "B", gamma) in
   (* Δ ⊢ s, s', s'' : Γ,  ρ : s ⇝ s',  τ : s' ⇝ s'',
-     Γ | S ⊢ t, t', t'' : T,  red : t ⇝ t',  red2 : t' ⇝ t'' *)
+     Γ | S ⊢ t, t', t'' : T,  red : t ⇝ t',  red2 : t' ⇝ t'',
+     Δ | S[s'] ⊢ k : T[s''],  θ : map S τ · t'[s''] ⇝ k,  θ' : k ⇝ map S τ · t'[s''] *)
   let sgn =
     Signature.[
       ("A", Type Nil);
@@ -86,6 +87,9 @@ let maps =
       ("t''", Term (gamma, BaseTy "S", BaseTy "T"));
       ("red", TermReduction (Var "t", Var "t'"));
       ("red2", TermReduction (Var "t'", Var "t''"));
+      ("k", Term (delta, SubTy (BaseTy "S", Var "s'"), SubTy (BaseTy "T", Var "s''")));
+      ("theta", TermReduction (Compose (Map (BaseTy "S", Var "tau"), SubTm (Var "t'", Var "s''")), Var "k"));
+      ("theta'", TermReduction (Var "k", Compose (Map (BaseTy "S", Var "tau"), SubTm (Var "t'", Var "s''"))));
     ]
   in
   let map_s x : term = Map (BaseTy "S", Var x) in
@@ -115,6 +119,23 @@ let maps =
                ( LeftWhisker (map_s "rho", LeftWhisker (map_s "tau", SubRed (Var "red", Var "s''"))),
                  LeftWhisker (Compose (map_s "rho", map_s "tau"), SubRed (Var "red2", Var "s''")) ),
              LeftWhisker (map_s "rho", LeftWhisker (map_s "tau", SubRed (Compose (Var "red", Var "red2"), Var "s''"))) ));
+      (* a cut where one side has map S (ρ • τ) and the other map S ρ · map S τ,
+         which cannot merge there because θ takes map S τ. The upper side's
+         wire is expanded at its producer (the domain). *)
+      accept "(map S ρ ◁ map S τ ◁ red[s'']) • (map S ρ ◁ θ) ≡ map S ρ ◁ ((map S τ ◁ red[s'']) • θ) (single map above the cut)"
+        (TermReductionEquality
+           ( Compose
+               ( LeftWhisker (map_s "rho", LeftWhisker (map_s "tau", SubRed (Var "red", Var "s''"))),
+                 LeftWhisker (map_s "rho", Var "theta") ),
+             LeftWhisker (map_s "rho", Compose (LeftWhisker (map_s "tau", SubRed (Var "red", Var "s''")), Var "theta")) ));
+      (* the mirror: θ' makes map S τ next to map S ρ above the cut; below, the
+         two maps are one wire, expanded where it goes (the codomain). *)
+      accept "(map S ρ ◁ θ') • ((map S ρ · map S τ) ◁ red2[s'']) ≡ map S ρ ◁ (θ' • (map S τ ◁ red2[s''])) (single map below the cut)"
+        (TermReductionEquality
+           ( Compose
+               ( LeftWhisker (map_s "rho", Var "theta'"),
+                 LeftWhisker (Compose (map_s "rho", map_s "tau"), SubRed (Var "red2", Var "s''")) ),
+             LeftWhisker (map_s "rho", Compose (Var "theta'", LeftWhisker (map_s "tau", SubRed (Var "red2", Var "s''")))) ));
     ];
   }
 

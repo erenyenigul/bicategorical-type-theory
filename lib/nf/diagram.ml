@@ -3,6 +3,8 @@
    and normalization modulo interchange. Nothing here is specific to the
    type theory. *)
 
+open Option_syntax
+
 type ('obj, 'gen_label) nf_gen = {
   domain: 'obj;
   codomain: 'obj;
@@ -131,6 +133,144 @@ let block (slices : ('obj, 'gen_label, 'slice_label) slice list) ~(start : int) 
       else None
   in
   go 0 start len slices
+
+(* [block], when the wire right after the block passes every slice
+   untouched and stays right next to the block: then it can be moved to the
+   block's left. [None] otherwise, including when a slice with no inputs sits
+   between the block and the wire. *)
+let block_beside (slices : ('obj, 'gen_label, 'slice_label) slice list) ~(start : int) ~(len : int) : int list option =
+  let rec go idx start len = function
+    | [] -> Some []
+    | slice :: lower ->
+      let ins, outs = arity slice in
+      let wire = start + len in
+      if slice.offset + ins <= start then go (idx + 1) (start + outs - ins) len lower  (* left *)
+      else if slice.offset > wire then go (idx + 1) start len lower                 (* right of the wire *)
+      else if start <= slice.offset && slice.offset + ins <= wire
+              && not (ins = 0 && slice.offset = wire) then                         (* inside *)
+        Option.map (List.cons idx) (go (idx + 1) start (len + outs - ins) lower)
+      else None
+  in
+  go 0 start len slices
+
+(* Replace the domain wires [start, start + len) by [repl], if they pass
+   every slice untouched and side by side: no slice takes one, and none sits
+   between two. Slices right of them shift by the change in width. *)
+let replace_through (d : ('obj, 'gen_label, 'slice_label) reduction) ~(start : int) ~(len : int)
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label, 'slice_label) reduction option =
+  let delta = List.length repl - len in
+  let rec go a = function
+    | [] -> Some []
+    | slice :: lower ->
+      let ins, outs = arity slice in
+      if slice.offset + ins <= a then Option.map (List.cons slice) (go (a + outs - ins) lower)  (* left *)
+      else if slice.offset >= a + len then Option.map (List.cons (shift delta slice)) (go a lower)  (* right *)
+      else None
+  in
+  Option.map (fun slices -> { domain = splice_word d.domain start len repl; slices }) (go start d.slices)
+
+(* ------------------------------------------------------------------ *)
+(* Rewriting a wire where it is made or used                           *)
+(* ------------------------------------------------------------------ *)
+
+(** Replace the wires [a, a + n) of the word above slice [k] by [repl], where
+  they were produced: in a slice's codomain, or in the domain. Slices on the
+  way that lie right of the wires shift by the change in width.
+  [None] if the wires come from more than one place, or if [ok] rejects what
+  follows them in the producer's output. *)
+let rewrite_up ?(ok = fun _ -> true) (nf_red : ('obj, 'gen_label, 'slice_label) reduction) k a n
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label, 'slice_label) reduction option =
+  let delta = List.length repl - n in
+  let rewrite (word : ('obj, 'gen_label) nf_word) pos =
+    if ok (List.drop (pos + n) word.gens) then Some (splice_word word pos n repl)
+    else None
+  in
+  (* slices above [k], bottom-up; [a] is the wires' position below the current slice *)
+  let rec go a = function
+    | [] ->
+      let+ domain = rewrite nf_red.domain a in
+      (domain, [])
+    | (slice : ('obj, 'gen_label, 'slice_label) slice) :: higher ->
+      let ins, outs = arity slice in
+      if slice.offset + outs <= a then
+        (* left of the wires: above it, they are [ins - outs] further *)
+        let+ domain, h = go (a + ins - outs) higher in
+        (domain, slice :: h)
+      else if slice.offset >= a + n then
+        (* right of the wires: shifts *)
+        let+ domain, h = go a higher in
+        (domain, shift delta slice :: h)
+      else if slice.offset <= a && a + n <= slice.offset + outs then
+        (* produced by this slice *)
+        let+ codomain = rewrite slice.codomain (a - slice.offset) in
+        (nf_red.domain, { slice with codomain } :: higher)
+      else None
+  in
+  let+ domain, higher = go a (List.rev (List.take k nf_red.slices)) in
+  { domain; slices = List.rev higher @ List.drop k nf_red.slices }
+
+(** Replace the wire at position [i] of the codomain of [nf_red] by [repl],
+  where it is produced. [repl] must be the same 1-cell. A single wire always
+  has one producer. *)
+let expand_upper (nf_red : ('obj, 'gen_label, 'slice_label) reduction) (i : int)
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label, 'slice_label) reduction =
+  Option.get (rewrite_up nf_red (List.length nf_red.slices) i 1 repl)
+
+(** The mirror of [rewrite_up]: follow the wires [a, a + n) of the word above
+  slice [k] down to the slice that consumes them, which then takes
+  [List.length repl - n] more inputs. Slices on the way that lie right of the
+  wires shift by that change. The wires themselves are replaced by the caller,
+  where they are produced. [None] if they go to more than one place. *)
+let rewrite_down (nf_red : ('obj, 'gen_label, 'slice_label) reduction) k a n
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label, 'slice_label) reduction option =
+  let delta = List.length repl - n in
+  (* slices from [k] down; [a] is the wires' position above the current slice *)
+  let rec go a = function
+    | [] -> Some []  (* the wires reach the codomain *)
+    | (slice : ('obj, 'gen_label, 'slice_label) slice) :: lower ->
+      let ins, outs = arity slice in
+      if slice.offset + ins <= a then
+        (* left of the wires: below it, they are [outs - ins] further *)
+        let+ lower = go (a + outs - ins) lower in
+        slice :: lower
+      else if slice.offset >= a + n then
+        (* right of the wires: shifts *)
+        let+ lower = go a lower in
+        shift delta slice :: lower
+      else if slice.offset <= a && a + n <= slice.offset + ins then
+        (* consumed by this slice *)
+        Some ({ slice with inputs = slice.inputs + delta } :: lower)
+      else None
+  in
+  let+ lower = go a (List.drop k nf_red.slices) in
+  { nf_red with slices = List.take k nf_red.slices @ lower }
+
+(** Replace the wire at position [j] of the domain of [nf_red] by [repl], and
+  let its consumer take the extra wires. [repl] must be the same 1-cell. A
+  single wire always goes to one place. *)
+let expand_lower (nf_red : ('obj, 'gen_label, 'slice_label) reduction) (j : int)
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label, 'slice_label) reduction =
+  let lowered = Option.get (rewrite_down nf_red 0 j 1 repl) in
+  { lowered with domain = splice_word lowered.domain j 1 repl }
+
+(** Vertical composition of diagrams whose cut words are the same 1-cell but
+  not the same word. Where the words first differ, [fix upper lower] (the
+  rest of each word from there) says which side to expand: [`Upper repl]
+  writes the upper side's wire as [repl], [`Lower repl] the lower side's.
+  Repeats until the words agree, then concatenates. *)
+let rec align fix (d1 : ('obj, 'gen_label, 'slice_label) reduction) (d2 : ('obj, 'gen_label, 'slice_label) reduction) :
+    ('obj, 'gen_label, 'slice_label) reduction =
+  let rec first_mismatch i = function
+    | g1 :: upper, g2 :: lower when g1 = g2 -> first_mismatch (i + 1) (upper, lower)
+    | [], [] -> None
+    | upper, lower -> Some (i, upper, lower)
+  in
+  match first_mismatch 0 ((codomain d1).gens, d2.domain.gens) with
+  | None -> concat d1 d2
+  | Some (i, upper, lower) -> (
+    match fix upper lower with
+    | `Upper repl -> align fix (expand_upper d1 i repl) d2
+    | `Lower repl -> align fix d1 (expand_lower d2 i repl))
 
 (* ------------------------------------------------------------------ *)
 (* Interchange (Delpeuch & Vicary 2022)                              *)
