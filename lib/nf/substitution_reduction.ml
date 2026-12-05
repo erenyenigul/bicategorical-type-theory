@@ -13,10 +13,6 @@ open Substitution
   Ext g₁ … Ext gₙ · π_T. The side with π_S is lifted to the seam (the other side
   forces the hidden term), then the slices are concatenated. *)
 
-
-
-let splice l start len repl = List.take start l @ repl @ List.drop (start + len) l
-
 (** Replace the wires [a, a + n) of the word above slice [k] by [repl], where
   they were produced: in a slice's codomain, or in the domain. Slices on the
   way that lie right of the wires shift by the change in width.
@@ -26,7 +22,7 @@ let rewrite_up ?(ok = fun _ -> true) (nf_red : nf_substitution_reduction) k a n 
     nf_substitution_reduction option =
   let delta = List.length repl - n in
   let rewrite (sub : nf_substitution) pos =
-    if ok (List.drop (pos + n) sub.gens) then Some { sub with gens = splice sub.gens pos n repl }
+    if ok (List.drop (pos + n) sub.gens) then Some (Diagram.splice_word sub pos n repl)
     else None
   in
   (* slices above [k], bottom-up; [a] is the wires' position below the current slice *)
@@ -94,7 +90,7 @@ let rewrite_down (nf_red : nf_substitution_reduction) k a n repl :
 let fix_lower (nf_red : nf_substitution_reduction) (j : int) (seam : nf_substitution_gen list) :
     nf_substitution_reduction =
   let lowered = Option.get (rewrite_down nf_red 0 j 1 seam) in
-  { lowered with domain = { lowered.domain with gens = splice lowered.domain.gens j 1 seam } }
+  { lowered with domain = Diagram.splice_word lowered.domain j 1 seam }
 
 (* Both words cancel to the same word (typing). So where they first differ,
    the side with an extension wire has the seam and the other side has the π

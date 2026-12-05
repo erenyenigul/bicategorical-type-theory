@@ -29,11 +29,15 @@ and ('obj, 'gen_label, 'slice_label) reduction = {
   slices: ('obj, 'gen_label, 'slice_label) slice list;
 }
 
+(* [word] with its generators [start, start + len) replaced by [repl]. The
+   word's boundary is kept: [repl] must have the same as what it replaces. *)
+let splice_word (word : ('obj, 'gen_label) nf_word) (start : int) (len : int)
+    (repl : ('obj, 'gen_label) nf_gen list) : ('obj, 'gen_label) nf_word =
+  { word with gens = List.take start word.gens @ repl @ List.drop (start + len) word.gens }
+
 let codomain (nf_red : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label) nf_word =
-  let step gens s =
-    List.take s.offset gens @ s.codomain.gens @ List.drop (s.offset + s.inputs) gens
-  in
-  { nf_red.domain with gens = List.fold_left step nf_red.domain.gens nf_red.slices }
+  let step word s = splice_word word s.offset s.inputs s.codomain.gens in
+  List.fold_left step nf_red.domain nf_red.slices
 
 let arity (s : ('obj, 'b, 'slice_label) slice) : int * int =
   (s.inputs, List.length s.codomain.gens)
