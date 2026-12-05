@@ -22,7 +22,7 @@ and subst_nf_term_gen (sgn: checked_signature) (gen: nf_term_gen) (sub: nf_subst
       }
     | RedMap (ty, red) -> (* map-lwhisker rule *)
       { 
-        label = RedMap (ty, Comprehension.normalize sgn (lwhisker_nf_substitution_reduction sub red));
+        label = RedMap (ty, Comprehension.normalize sgn (lwhisker_reduction sub red));
         domain = subst_nf_ty gen.domain sub;
         codomain = subst_nf_ty gen.codomain sub;
       }
@@ -205,12 +205,6 @@ and normalize_substitution (sgn: checked_signature) (sub: substitution) : nf_sub
 and compose_nf_substitution_reduction (sgn: checked_signature) (nf_red1 : nf_substitution_reduction) (nf_red2 : nf_substitution_reduction) =
   Comprehension.normalize sgn (Comprehension.compose nf_red1 nf_red2)
 
-and lwhisker_nf_substitution_reduction (nf_sub : nf_substitution) (nf_red : nf_substitution_reduction) =
-  let shift = List.length nf_sub.gens in
-  { domain = concat_word nf_sub nf_red.domain;
-    slices = List.map (fun (slice: nf_substitution_reduction_slice) ->
-      { slice with offset = slice.offset + shift }) nf_red.slices }
-
 and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_reduction -> nf_substitution_reduction = function
     | Id sub ->
       let nf_sub = normalize_substitution sgn sub in
@@ -249,17 +243,15 @@ and diagram_of_substitution_reduction (sgn: checked_signature) : substitution_re
       let nf_red = diagram_of_substitution_reduction sgn red in
       let nf_sub = normalize_substitution sgn sub in
 
-      lwhisker_nf_substitution_reduction nf_sub nf_red
+      lwhisker_reduction nf_sub nf_red
 
     | RightWhisker (red, sub) ->
       (* α ▷ s: offsets unchanged *)
       let nf_red = diagram_of_substitution_reduction sgn red in
       let nf_sub = normalize_substitution sgn sub in
 
-      {
-        domain = concat_word nf_red.domain nf_sub;
-        slices = nf_red.slices;
-      }
+      rwhisker_reduction nf_red nf_sub
+
     | ExtendConRed red ->
       let nf_red = normalize_term_reduction sgn red in
 
@@ -315,23 +307,15 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
     (* t ◁ α: shift offsets by |t| *)
     let nf_term = normalize_term sgn term in
     let nf_red  = diagram_of_term_reduction sgn red in
-    let shift = List.length nf_term.gens in
-
-    {
-      domain = concat_word nf_term nf_red.domain;
-      slices = List.map (fun (slice: nf_term_reduction_slice) : nf_term_reduction_slice ->
-        { slice with offset = slice.offset + shift }) nf_red.slices;
-    }
+    
+    lwhisker_reduction nf_term nf_red
 
   | RightWhisker (red, term) ->
     (* α ▷ t: offsets unchanged *)
     let nf_red = diagram_of_term_reduction sgn red in
     let nf_term = normalize_term sgn term in
 
-    {
-      domain = concat_word nf_red.domain nf_term;
-      slices = nf_red.slices;
-    }
+    rwhisker_reduction nf_red nf_term
 
   | SubRed (red, sub) ->
     let nf_red = diagram_of_term_reduction sgn red in
@@ -347,8 +331,6 @@ and diagram_of_term_reduction (sgn: checked_signature) : term_reduction -> nf_te
   and the block's nodes go from s to s' and shift right by one. *)
 and slide_maps (sgn: checked_signature) (d: nf_term_reduction) : nf_term_reduction =
   failwith "lol"
-  
-
   
 (* The block left of a map wire: start from the domain wire at [start], right
    before the map, and follow it down. Returns the indices of the slices that

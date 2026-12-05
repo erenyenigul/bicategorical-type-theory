@@ -115,3 +115,15 @@ let concat_reduction (red1: ('obj, 'gen_label, 'slice_label) reduction) (red2: (
     domain = red1.domain; 
     slices = gens 
   }
+
+let lwhisker_reduction (nf_word: ('obj, 'gen_label) nf_word) (nf_red: ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
+  let shift = List.length nf_word.gens in
+  { domain = concat_word nf_word nf_red.domain;
+    slices = List.map (fun (slice: ('obj, 'gen_label, 'slice_label) slice) ->
+      { slice with offset = slice.offset + shift }) nf_red.slices }
+
+let rwhisker_reduction (nf_red: ('obj, 'gen_label, 'slice_label) reduction) (nf_word: ('obj, 'gen_label) nf_word) : ('obj, 'gen_label, 'slice_label) reduction =
+  {
+    domain = concat_word nf_red.domain nf_word;
+    slices = nf_red.slices;
+  }
