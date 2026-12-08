@@ -329,10 +329,9 @@ let rec exchange_once (slices : ('obj, 'gen_label, 'slice_label) slice list) : (
 (* Apply right exchanges until none applies (Thm 4.2: the result is unique
    for boundary-connected diagrams). Other diagrams are rejected. *)
 let normalize_interchange (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
-  let rec loop slices =
-    match exchange_once slices with
-    | Some slices' -> loop slices'
-    | None -> slices
+  let step r =
+    let+ slices = exchange_once r.slices in
+    { r with slices }
   in
-  if is_boundary_connected d then { d with slices = loop d.slices }
+  if is_boundary_connected d then saturate step d
   else raise (Errors.CheckError (Errors.Unsupported "diagram is not boundary-connected"))
