@@ -80,7 +80,7 @@ let rew_tm (t_s : nf_term_gen) (ty_T : nf_ty) (rho : nf_substitution_reduction) 
   substitution and a map is over an unsubstituted type (map-rwhisker), so a
   composite u[m] needs no special case: its map is already map T_u (ρ ▷ m).
   Terminates: rew-tm removes a (term, map) pair, map-comp a generator. *)
-let rec rewrite (conn : connectivity) (term : nf_term) : nf_term =
+let rewrite (conn : connectivity) (term : nf_term) : nf_term =
   let rec step : nf_term_gen list -> nf_term_gen list option = function
     | { label = RedMap (ty, rho); _ } :: { label = RedMap (ty', tau); _ } :: rest when ty = ty' ->
       let composed = Substitution_reduction.(normalize conn (compose rho tau)) in
@@ -92,9 +92,7 @@ let rec rewrite (conn : connectivity) (term : nf_term) : nf_term =
     | g :: rest -> Option.map (List.cons g) (step rest)
     | [] -> None
   in
-  match step term.gens with
-  | Some gens -> rewrite conn { term with gens }
-  | None -> term
+  { term with gens = Diagram.saturate step term.gens }
 
 let compose (conn : connectivity) (t1 : nf_term) (t2 : nf_term) : nf_term =
   rewrite conn (Diagram.concat_word t1 t2)

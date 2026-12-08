@@ -63,10 +63,10 @@ and is_id_word (word : ('obj, 'gen_label) nf_word) : bool =
 and is_id (red : ('obj, 'gen_label, 'slice_label) reduction) : bool =
   red.slices = []
 
-let rec saturate (f: ('obj, 'gen_label, 'slice_label) reduction -> ('obj, 'gen_label, 'slice_label) reduction option) (red : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
-  match f red with
-  | Some red' -> saturate f red'
-  | None -> red
+let rec saturate (f : 'a -> 'a option) (x : 'a) : 'a =
+  match f x with
+  | Some x' -> saturate f x'
+  | None -> x
 
 let concat_word (word1: ('obj, 'gen_label) nf_word) (word2: ('obj, 'gen_label) nf_word) : ('obj, 'gen_label) nf_word =
   let gens = word1.gens @ word2.gens in
@@ -329,9 +329,5 @@ let rec exchange_once (slices : ('obj, 'gen_label, 'slice_label) slice list) : (
 (* Apply right exchanges until none applies (Thm 4.2: the result is unique
    for boundary-connected diagrams). Other diagrams are rejected. *)
 let normalize_interchange (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
-  let step r =
-    let+ slices = exchange_once r.slices in
-    { r with slices }
-  in
-  if is_boundary_connected d then saturate step d
+  if is_boundary_connected d then { d with slices = saturate exchange_once d.slices }
   else raise (Errors.CheckError (Errors.Unsupported "diagram is not boundary-connected"))
