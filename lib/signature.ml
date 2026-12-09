@@ -97,32 +97,18 @@ let pi_in_reduction_boundary (sgn: signature) : bool =
    generators (Var ⇝ Var), each mapped to the least name of its class.
    Reductions between longer terms are not used here. *)
 let representatives_of (sgn: signature) : (string * string) list =
-  (* Union-find. [union] makes the smaller root the parent, so every root is
-     the least name of its class, whatever the order of declarations. *)
-  let parent : (string, string) Hashtbl.t = Hashtbl.create 16 in
-  let rec find x =
-    match Hashtbl.find_opt parent x with
-    | None -> x
-    | Some p when p = x -> x
-    | Some p ->
-        let root = find p in
-        Hashtbl.replace parent x root;   (* path compression *)
-        root
-  in
-  let union a b =
-    let ra = find a and rb = find b in
-    if ra < rb then Hashtbl.replace parent rb ra
-    else if rb < ra then Hashtbl.replace parent ra rb
-  in
+  (* Every root of a union-find is the least element of its class, so each
+     name maps to the least name of its class. *)
+  let uf = Union_find.create () in
   let edges =
     List.filter_map (fun (_, entry) ->
       match entry with
       | TermReduction (Var a, Var b) -> Some (a, b)
       | _ -> None) sgn
   in
-  List.iter (fun (a, b) -> union a b) edges;
+  List.iter (fun (a, b) -> Union_find.union uf a b) edges;
   let names = List.sort_uniq compare (List.concat_map (fun (a, b) -> [ a; b ]) edges) in
-  List.map (fun n -> (n, find n)) names
+  List.map (fun n -> (n, Union_find.find uf n)) names
 
 let connectivity_of (sgn: signature) : connectivity =
   { pi_in_reduction_boundary = pi_in_reduction_boundary sgn; representative = representatives_of sgn }

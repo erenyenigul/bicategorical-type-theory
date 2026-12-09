@@ -287,9 +287,8 @@ let rec align fix (d1 : ('obj, 'gen_label, 'slice_label) reduction) (d2 : ('obj,
 let is_boundary_connected (d : ('obj, 'gen_label, 'slice_label) reduction) : bool =
   let n = List.length d.slices in
   let boundary = n in
-  let parent = Array.init (n + 1)  Fun.id in
-  let rec find v = if parent.(v) = v then v else find parent.(v) in
-  let union a b = parent.(find a) <- find b in
+  let uf = Union_find.create () in
+  let find = Union_find.find uf and union = Union_find.union uf in
   let step (k, cut) s =
     let ins, outs = arity s in
     List.iter (union k) (List.take ins (List.drop s.offset cut));
