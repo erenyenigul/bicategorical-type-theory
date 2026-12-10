@@ -285,6 +285,11 @@ let rec align fix (d1 : ('obj, 'gen_label, 'slice_label) reduction) (d2 : ('obj,
    then left to right. *)
 type spot = { level: int; gap: int }
 
+(* Slice h sits between level h and level h + 1: its inputs are at level
+   h, its outputs at level h + 1. *)
+let above level = level - 1   (* the slice whose outputs are at [level] *)
+let below h = h + 1           (* the level holding slice h's outputs *)
+
 (* The structural tree (DV Sec. 6, App. A): a complete invariant for
    exchanges. Built inside [normalize_interchange] to place scalars
    canonically, then dropped.
@@ -393,20 +398,22 @@ let face_find (d : ('obj, 'gen_label, 'slice_label) reduction) : spot -> spot =
    offsets that count only its own wires. The boundary part keeps [d]'s
    source (it may have no slices); a scalar starts from the identity on
    the object of the region it sits in. *)
-let components (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, int * 'slice_label) reduction list =
+type 'slice_label component_label = { origin: int; original: 'slice_label }   (* origin: the slice's index in [d] *)
+
+let components (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label component_label) reduction list =
   let { owners; comp } = walk d in
   let extract c =
     let project h (s : ('obj, 'gen_label, 'slice_label) slice) =
       if comp (Slice h) <> c then None
       else
         let left = List.take s.offset owners.(h) in
-        Some { s with label = (h, s.label); offset = List.length (List.filter (fun o -> comp o = c) left) }
+        Some { s with label = { origin = h; original = s.label }; offset = List.length (List.filter (fun o -> comp o = c) left) }
     in
     let slices = List.filter_map Fun.id (List.mapi project d.slices) in
     let domain =
       if c = Boundary then d.domain
       else
-        let top = fst (List.hd slices).label in
+        let top = (List.hd slices).label.origin in
         let w = codomain { d with slices = List.take top d.slices } in
         match List.nth_opt w.gens (List.nth d.slices top).offset with
         | Some g -> identity_word g.domain
@@ -433,7 +440,7 @@ let inject (d : ('obj, 'gen_label, 'slice_label) reduction) ({ level; gap } : sp
 let structural_tree (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) structural_tree =
   let slices = Array.of_list d.slices in
   let components = components d in
-  let tagged j s = fst s.label = j in
+  let tagged j s = s.label.origin = j in
   (* each scalar: its index, the index of the component it floats in, and
      the first spot of its face. A first spot on the source makes it a
      face of the boundary part (component 0); otherwise it lies between
@@ -442,11 +449,11 @@ let structural_tree (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'g
   let scalars =
     List.mapi
       (fun i p ->
-        let top = fst (List.hd p.slices).label in
+        let top = (List.hd p.slices).label.origin in
         let first = find_face { level = top; gap = slices.(top).offset } in
         let parent =
           if first.level = 0 then 0
-          else Option.get (List.find_index (fun q -> List.exists (tagged (first.level - 1)) q.slices) components)
+          else Option.get (List.find_index (fun q -> List.exists (tagged (above first.level)) q.slices) components)
         in
         (i + 1, parent, first))
       (List.tl components)
@@ -454,7 +461,7 @@ let structural_tree (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'g
   let rec build i : ('obj, 'gen_label, 'slice_label) component =
     let raw = List.nth components i in
     let normal = saturate exchange_once raw.slices in
-    let piece = { domain = raw.domain; slices = List.map (fun s -> { s with label = snd s.label }) normal } in
+    let piece = { domain = raw.domain; slices = List.map (fun s -> { s with label = s.label.original }) normal } in
     let find = face_find piece in
     (* a first spot of [d] as a face of [piece]: source spots stay put,
        others move with slice h - 1, found again by its tag *)
@@ -462,10 +469,10 @@ let structural_tree (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'g
       if level = 0 then find { level = 0; gap }
       else
         (* [p] is the new position of the slice that owns the face *)
-        let p = Option.get (List.find_index (tagged (level - 1)) normal) in
+        let p = Option.get (List.find_index (tagged (above level)) normal) in
         let new_slice = List.nth normal p in
-        let old_slice = slices.(level - 1) in
-        find { level = p + 1; gap = new_slice.offset + gap - old_slice.offset }
+        let old_slice = slices.(above level) in
+        find { level = below p; gap = new_slice.offset + gap - old_slice.offset }
     in
     let children = List.filter_map (fun (i', parent, f) -> if parent <> i then None else Some (relocate f, build i')) scalars in
     let faces =
