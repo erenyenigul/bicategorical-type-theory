@@ -279,30 +279,64 @@ let rec align fix (d1 : ('obj, 'gen_label, 'slice_label) reduction) (d2 : ('obj,
 (* how many wires it consumes and produces.                            *)
 (* ------------------------------------------------------------------ *)
 
+(* A gap between wires: gap [gap] of the cut after [level] slices, so
+   level 0 is the source and gap 0 is left of every wire. Comments write
+   it (h, k). Compared field by field, spots are ordered top to bottom,
+   then left to right. *)
+type spot = { level: int; gap: int }
+
+(* The structural tree (DV Sec. 6, App. A): a complete invariant for
+   exchanges. Built inside [normalize_interchange] to place scalars
+   canonically, then dropped.
+
+   A component is one piece in right normal form with the faces it
+   encloses. At the root the piece is the part attached to the boundary
+   (it may have no slices); below the root it is a scalar, whose domain
+   is an identity word. [faces] holds the piece's non-empty faces, each
+   named by its first spot (see [face_find]) and sorted by it. *)
+type ('obj, 'gen_label, 'slice_label) component = {
+  piece: ('obj, 'gen_label, 'slice_label) reduction;
+  faces: (spot * ('obj, 'gen_label, 'slice_label) face) list;
+}
+
+(* The scalars floating in one face, sorted with [compare]. A sorted list
+   rather than a Set: order does not matter, but repeats do (α • α ≢ α). *)
+and ('obj, 'gen_label, 'slice_label) face = ('obj, 'gen_label, 'slice_label) component list
+
+type ('obj, 'gen_label, 'slice_label) structural_tree = ('obj, 'gen_label, 'slice_label) component
+
+
+(* Who produced a wire: the boundary (source wires) or slice h. *)
+type owner = Boundary | Slice of int
+
+(* What [walk] learns. [owners.(h)] names each wire at level h by its
+   owner. [comp] maps an owner to its component, named by the component's
+   least owner. Constant constructors come first in [compare], so the
+   boundary's component is always [Boundary]. *)
+type scan = { owners: owner list array; comp: owner -> owner }
+
+(* Walk [d] top to bottom, joining each slice to the owners of its
+   inputs, and the boundary to the owners of the target. *)
+let walk (d : ('obj, 'gen_label, 'slice_label) reduction) : scan =
+  let n = List.length d.slices in
+  let owners = Array.make (n + 1) (List.map (fun _ -> Boundary) d.domain.gens) in
+  let uf : owner Union_find.t = Union_find.create () in
+  List.iteri
+    (fun h s ->
+      let ins, outs = arity s in
+      List.iter (Union_find.union uf (Slice h)) (List.take ins (List.drop s.offset owners.(h)));
+      owners.(h + 1) <-
+        List.take s.offset owners.(h) @ List.init outs (fun _ -> Slice h) @ List.drop (s.offset + ins) owners.(h))
+    d.slices;
+  List.iter (Union_find.union uf Boundary) owners.(n);
+  { owners; comp = Union_find.find uf }
+
 (* Def. 2.15: every slice is connected to the boundary, or all slices are
    connected to each other. Right exchange terminates on such diagrams;
-   on others (e.g. two scalars 1 ⇝ 1) it can swap forever.
-
-   Union-find over slices 0..n-1 and the boundary n. *)
+   on others (e.g. two scalars 1 ⇝ 1) it can swap forever. *)
 let is_boundary_connected (d : ('obj, 'gen_label, 'slice_label) reduction) : bool =
-  let n = List.length d.slices in
-  let boundary = n in
-  let uf = Union_find.create () in
-  let find = Union_find.find uf and union = Union_find.union uf in
-  let step (k, cut) s =
-    let ins, outs = arity s in
-    List.iter (union k) (List.take ins (List.drop s.offset cut));
-    let cut =
-      List.take s.offset cut
-      @ List.init outs (fun _ -> k)
-      @ List.drop (s.offset + ins) cut
-    in
-    (k + 1, cut)
-  in
-  let source = List.map (fun _ -> boundary) d.domain.gens in
-  let _, target = List.fold_left step (0, source) d.slices in
-  List.iter (union boundary) target;
-  List.for_all (fun k -> find k = find 0) (List.init n Fun.id)
+  let { comp; _ } = walk d in
+  List.for_all (fun h -> comp (Slice h) = comp (Slice 0)) (List.init (List.length d.slices) Fun.id)
 
 (* Defs 1.13–1.14: a right exchange swaps [upper] and the slice [lower]
    right below it when [lower] lies entirely to the left of [upper]'s
@@ -325,8 +359,139 @@ let rec exchange_once (slices : ('obj, 'gen_label, 'slice_label) slice list) : (
   | s :: rest -> Option.map (List.cons s) (exchange_once rest)
   | [] -> None
 
-(* Apply right exchanges until none applies (Thm 4.2: the result is unique
-   for boundary-connected diagrams). Other diagrams are rejected. *)
+(* ------------------------------------------------------------------ *)
+(* Diagrams that are not boundary-connected (DV Sec. 6, App. A)        *)
+(*                                                                     *)
+(* A face is a class of spots (see [spot]); a component is a class of  *)
+(* slices joined by wires. Gap k at level h is left of wire k, so gap  *)
+(* (width h) is the rightmost.                                         *)
+(* ------------------------------------------------------------------ *)
+
+(* The faces of [d], as a [find] from spots to their face. Across slice h, a spot left of its inputs continues to the
+   same gap below, and a spot right of them to the gap right of its
+   outputs; spots between its inputs end there and spots between its
+   outputs start there. Union_find roots are least elements, so a face's
+   root is its first spot scanning top to bottom, left to right. *)
+let face_find (d : ('obj, 'gen_label, 'slice_label) reduction) : spot -> spot =
+  let uf : spot Union_find.t = Union_find.create () in
+  let step (h, width) s =
+    let ins, outs = arity s in
+    let width' = width - ins + outs in
+    for k' = 0 to width' do
+      let below = { level = h + 1; gap = k' } in
+      if k' <= s.offset then Union_find.union uf below { level = h; gap = k' };
+      if k' >= s.offset + outs then Union_find.union uf below { level = h; gap = k' - outs + ins }
+    done;
+    (h + 1, width')
+  in
+  ignore (List.fold_left step (0, List.length d.domain.gens) d.slices);
+  Union_find.find uf
+
+(* The components of [d], each as a diagram of its own: the boundary
+   part first, then the scalars in order of their top slice. A component
+   keeps its slices in order, each tagged with its index in [d], with
+   offsets that count only its own wires. The boundary part keeps [d]'s
+   source (it may have no slices); a scalar starts from the identity on
+   the object of the region it sits in. *)
+let components (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, int * 'slice_label) reduction list =
+  let { owners; comp } = walk d in
+  let extract c =
+    let project h (s : ('obj, 'gen_label, 'slice_label) slice) =
+      if comp (Slice h) <> c then None
+      else
+        let left = List.take s.offset owners.(h) in
+        Some { s with label = (h, s.label); offset = List.length (List.filter (fun o -> comp o = c) left) }
+    in
+    let slices = List.filter_map Fun.id (List.mapi project d.slices) in
+    let domain =
+      if c = Boundary then d.domain
+      else
+        let top = fst (List.hd slices).label in
+        let w = codomain { d with slices = List.take top d.slices } in
+        match List.nth_opt w.gens (List.nth d.slices top).offset with
+        | Some g -> identity_word g.domain
+        | None -> identity_word w.codomain
+    in
+    { domain; slices }
+  in
+  let scalars = List.init (List.length d.slices) (fun h -> comp (Slice h)) |> List.sort_uniq compare |> List.filter (( <> ) Boundary) in
+  extract Boundary :: List.map extract scalars
+
+(* [s], a closed diagram (no source or target wires), put into [d] at a
+   spot: after [level] slices, in gap [gap]. Up to exchanges, any spot of
+   the same face gives the same diagram (DV Lemma A.26). *)
+let inject (d : ('obj, 'gen_label, 'slice_label) reduction) ({ level; gap } : spot) (s : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
+  { d with slices = List.take level d.slices @ List.map (shift gap) s.slices @ List.drop level d.slices }
+
+(* The structural tree of [d]. Components are found with one union-find
+   over owners, faces with another over spots.
+   Each non-root component is a scalar: its topmost slice has no inputs,
+   and the face of the spot left of that slice is where it floats. That
+   face's root is either a source spot (the face belongs to the boundary
+   part) or a spot between the outputs of some slice j (it belongs to j's
+   component, right of one of j's output wires). *)
+let structural_tree (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) structural_tree =
+  let slices = Array.of_list d.slices in
+  let components = components d in
+  let tagged j s = fst s.label = j in
+  (* each scalar: its index, the index of the component it floats in, and
+     the first spot of its face. A first spot on the source makes it a
+     face of the boundary part (component 0); otherwise it lies between
+     the outputs of slice h - 1 and is a face of that slice's component. *)
+  let find_face = face_find d in
+  let scalars =
+    List.mapi
+      (fun i p ->
+        let top = fst (List.hd p.slices).label in
+        let first = find_face { level = top; gap = slices.(top).offset } in
+        let parent =
+          if first.level = 0 then 0
+          else Option.get (List.find_index (fun q -> List.exists (tagged (first.level - 1)) q.slices) components)
+        in
+        (i + 1, parent, first))
+      (List.tl components)
+  in
+  let rec build i : ('obj, 'gen_label, 'slice_label) component =
+    let raw = List.nth components i in
+    let normal = saturate exchange_once raw.slices in
+    let piece = { domain = raw.domain; slices = List.map (fun s -> { s with label = snd s.label }) normal } in
+    let find = face_find piece in
+    (* a first spot of [d] as a face of [piece]: source spots stay put,
+       others move with slice h - 1, found again by its tag *)
+    let relocate { level; gap } =
+      if level = 0 then find { level = 0; gap }
+      else
+        (* [p] is the new position of the slice that owns the face *)
+        let p = Option.get (List.find_index (tagged (level - 1)) normal) in
+        let new_slice = List.nth normal p in
+        let old_slice = slices.(level - 1) in
+        find { level = p + 1; gap = new_slice.offset + gap - old_slice.offset }
+    in
+    let children = List.filter_map (fun (i', parent, f) -> if parent <> i then None else Some (relocate f, build i')) scalars in
+    let faces =
+      List.map
+        (fun f -> (f, List.sort compare (List.filter_map (fun (f', t) -> if f' = f then Some t else None) children)))
+        (List.sort_uniq compare (List.map fst children))
+    in
+    { piece; faces }
+  in
+  build 0
+
+(* A tree as one diagram: each face's scalars injected at the face's
+   first spot. Folding from the right injects the last spots first, so
+   the spots still to come keep their meaning, and the result reads top
+   to bottom in the order of [faces]. *)
+let rec flatten (t : ('obj, 'gen_label, 'slice_label) component) : ('obj, 'gen_label, 'slice_label) reduction =
+  List.fold_right
+    (fun (spot, scalars) d -> List.fold_right (fun c d -> inject d spot (flatten c)) scalars d)
+    t.faces t.piece
+
+(* Boundary-connected diagrams: apply right exchanges until none applies
+   (Thm 4.2: the result is unique). Others: build the structural tree,
+   which normalizes each component the same way, and read it back as
+   slices with every scalar in a canonical place. Equal diagrams give the
+   same tree (App. A), so the same slices. The result is not a right
+   normal form: do not apply exchanges to it. *)
 let normalize_interchange (d : ('obj, 'gen_label, 'slice_label) reduction) : ('obj, 'gen_label, 'slice_label) reduction =
   if is_boundary_connected d then { d with slices = saturate exchange_once d.slices }
-  else raise (Errors.CheckError (Errors.Unsupported "diagram is not boundary-connected"))
+  else flatten (structural_tree d)
