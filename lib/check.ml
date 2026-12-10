@@ -359,7 +359,7 @@ and check_signature (sgn: signature) : checked_signature =
     check_entry prefix entry;
     { prefix with entries = prefix.entries @ [ (name, entry) ] })
     { entries = []; connectivity = placeholder } sgn);
-  let connectivity = connectivity_of sgn in
+  let connectivity = connectivity sgn in
   (* decidable fragment: if nodes may read hidden terms, connectivity
      between them must be reachability over single generators *)
   (if connectivity.pi_in_reduction_boundary then

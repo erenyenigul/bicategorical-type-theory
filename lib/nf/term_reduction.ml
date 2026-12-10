@@ -118,7 +118,7 @@ let slide_maps (conn : connectivity) : nf_term_reduction -> nf_term_reduction =
 
 (* The maps at the head of [gens] that merge (map-comp) to the single map at
    the head of [word], if there are at least two. *)
-let split_of (conn : connectivity) (word : nf_term_gen list) (gens : nf_term_gen list) : nf_term_gen list option =
+let merging_maps (conn : connectivity) (word : nf_term_gen list) (gens : nf_term_gen list) : nf_term_gen list option =
   match word with
   | [] | { label = Gen _; _ } :: _ -> None
   | ({ label = RedMap (ty, _); _ } as m) :: _ ->
@@ -142,10 +142,10 @@ let split_of (conn : connectivity) (word : nf_term_gen list) (gens : nf_term_gen
    below it. *)
 let compose (conn : connectivity) (d1 : nf_term_reduction) (d2 : nf_term_reduction) : nf_term_reduction =
   let split upper lower =
-    match split_of conn upper lower with
+    match merging_maps conn upper lower with
     | Some maps -> `Upper maps
     | None -> (
-      match split_of conn lower upper with
+      match merging_maps conn lower upper with
       | Some maps -> `Lower maps
       | None ->
         Errors.raise_check_error

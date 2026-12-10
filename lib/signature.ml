@@ -96,7 +96,7 @@ let pi_in_reduction_boundary (sgn: signature) : bool =
 (* Term generators connected by declared term reductions between single
    generators (Var ⇝ Var), each mapped to the least name of its class.
    Reductions between longer terms are not used here. *)
-let representatives_of (sgn: signature) : (string * string) list =
+let representatives (sgn: signature) : (string * string) list =
   (* Every root of a union-find is the least element of its class, so each
      name maps to the least name of its class. *)
   let uf = Union_find.create () in
@@ -110,8 +110,8 @@ let representatives_of (sgn: signature) : (string * string) list =
   let names = List.sort_uniq compare (List.concat_map (fun (a, b) -> [ a; b ]) edges) in
   List.map (fun n -> (n, Union_find.find uf n)) names
 
-let connectivity_of (sgn: signature) : connectivity =
-  { pi_in_reduction_boundary = pi_in_reduction_boundary sgn; representative = representatives_of sgn }
+let connectivity (sgn: signature) : connectivity =
+  { pi_in_reduction_boundary = pi_in_reduction_boundary sgn; representative = representatives sgn }
 
 (* The representative of a term generator's class; a name that no
    reduction mentions is its own. *)
