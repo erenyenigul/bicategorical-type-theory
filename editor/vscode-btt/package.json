@@ -1,0 +1,49 @@
+{
+  "name": "btt",
+  "displayName": "Bicategorical Type Theory",
+  "description": "Syntax highlighting for .btt files",
+  "publisher": "local",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "btt",
+        "aliases": [
+          "BTT",
+          "btt"
+        ],
+        "extensions": [
+          ".btt"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "btt",
+        "scopeName": "source.btt",
+        "path": "./syntaxes/btt.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "BTT",
+      "properties": {
+        "btt.unicodeInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Replace |> <| => -> != * and \\\\lw \\\\rw \\\\to … with Unicode as you type."
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:btt"
+  ]
+}

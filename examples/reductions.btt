@@ -1,0 +1,21 @@
+-- Reductions between substitutions
+
+gen A : type
+gen B : type [A]
+
+let G = [A]
+let D = G.B
+
+gen s, s' : D → G
+gen u, u' : G → D
+gen rho : s ⇒ s'
+gen rho' : s' ⇒ s
+gen tau : u ⇒ u'
+
+#check rho • rho'                                       -- vertical
+#check id(s) • rho = rho                                -- unit
+#check u ◁ rho                                          -- left whisker
+#check rho ▷ u                                          -- right whisker
+#check u ◁ (rho • rho') = (u ◁ rho) • (u ◁ rho')        -- whisker distributes
+#check (tau ▷ s) • (u' ◁ rho) = (u ◁ rho) • (tau ▷ s')  -- interchange
+#check rho • rho' ≠ id(s)                               -- not inverse

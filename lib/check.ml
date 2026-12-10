@@ -52,7 +52,7 @@ and assert_ty_equality (sgn: checked_signature) (ty1: ty) (ty2: ty) : unit =
   let nf_ty2 = Normalize.ty sgn ty2 in
 
   if nf_ty1 <> nf_ty2 then
-    raise_check_error (TermMismatch {
+    raise_check_error (TypeMismatch {
         location = Some "In type equality check";
       })
 

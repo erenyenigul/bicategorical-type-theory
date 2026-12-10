@@ -1,0 +1,26 @@
+-- Terms and their reductions
+
+gen A : type
+gen B : type [A]
+gen S, T, U : type [A]
+
+let G = [A]
+let D = G.B
+
+gen s, s' : D → G
+gen rho : s ⇒ s'
+
+gen f, f' : S → T
+gen g : T → U
+gen phi : f ⇒ f'
+
+#check f ; g                                         -- composition
+#check id(S) ; f = f                                 -- unit
+#check f[s]                                          -- substitution
+#check (f ; g)[s] = f[s] ; g[s]                      -- functoriality
+#check phi ▷ g                                       -- whisker
+#check phi[s]                                        -- substituted reduction
+#check map(T, rho)                                   -- map
+#check f[s] ; map(T, rho) = map(S, rho) ; f[s']      -- rew-tm
+#check phi[s] ▷ map(T, rho) = map(S, rho) ◁ phi[s']  -- rew-red
+#check phi[s] ≠ phi[s']                              -- different boundaries

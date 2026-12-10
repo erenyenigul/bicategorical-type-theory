@@ -1,0 +1,52 @@
+{
+  "scopeName": "source.btt",
+  "name": "BTT",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#declaration" },
+    { "include": "#definition" },
+    { "include": "#check" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-dash.btt",
+      "match": "--.*$"
+    },
+    "declaration": {
+      "comment": "gen x, y : … — the declared names",
+      "match": "^\\s*(gen)\\s+([^:]+?)\\s*(:)",
+      "captures": {
+        "1": { "name": "storage.type.gen.btt" },
+        "2": { "name": "entity.name.function.btt" },
+        "3": { "name": "punctuation.separator.colon.btt" }
+      }
+    },
+    "definition": {
+      "comment": "let x = … — the macro name",
+      "match": "^\\s*(let)\\s+([\\p{L}_][\\p{L}\\p{N}_']*)\\s*(=)",
+      "captures": {
+        "1": { "name": "storage.type.let.btt" },
+        "2": { "name": "variable.other.constant.btt" },
+        "3": { "name": "keyword.operator.definition.btt" }
+      }
+    },
+    "check": {
+      "match": "#check\\b",
+      "name": "keyword.control.directive.btt"
+    },
+    "expression": {
+      "patterns": [
+        { "match": "\\btype\\b", "name": "storage.type.btt" },
+        { "match": "\\b(id|pi|map|ext)\\b|π", "name": "support.function.builtin.btt" },
+        { "match": "=>|⇒|⇝|\\\\Rightarrow|\\\\rightsquigarrow|->|→|\\\\to", "name": "keyword.operator.arrow.btt" },
+        { "match": "!=|≠|≢|\\\\neq|\\\\nequiv|≡|\\\\equiv|=", "name": "keyword.operator.comparison.btt" },
+        { "match": "<\\||◁|\\\\lw|\\\\triangleleft|\\|>|▷|\\\\rw|\\\\triangleright", "name": "keyword.operator.whisker.btt" },
+        { "match": "\\*|•|\\\\bullet|;", "name": "keyword.operator.composition.btt" },
+        { "match": "\\.", "name": "keyword.operator.extension.btt" },
+        { "match": "[\\[\\]()]", "name": "punctuation.section.brackets.btt" },
+        { "match": ",", "name": "punctuation.separator.comma.btt" }
+      ]
+    }
+  }
+}

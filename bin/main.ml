@@ -1,24 +1,12 @@
+(* bicategorical-tt [--all] FILE.btt: runs the declarations and #checks in
+   FILE. Prints the last #check and any that fail; --all prints every one. *)
+
 open Bicategorical_tt
-open Syntax
-
-let ctx1 = Extend (BaseTy "A", Nil)
-let ctx2 = Extend (BaseTy "B", ctx1)
-
-let sub1 : substitution = Var "x"
-let sub2 : substitution = Var "y"
-let sub_red1 : substitution_reduction = Var "rho"
-
-(* Declarations, in dependency order. *)
-let declarations : Signature.signature = [
-  ("A", Type Nil);
-  ("B", Type ctx1);
-  ("x", Substitution (ctx1, ctx2));
-  ("y", Substitution (ctx1, ctx2));
-  ("rho", SubstitutionReduction (sub1, sub2));
-]
 
 let () =
-  match Check.check declarations (SubstitutionReductionEquality (sub_red1, sub_red1)) with
-  | Success -> print_endline "Substitution reduction check passed."
-  | Failure err ->
-      print_endline ("Substitution reduction check failed: " ^ Errors.string_of_type_error err)
+  match Array.to_list Sys.argv with
+  | [ _; path ] -> exit (if Lang.Run.run_file path = 0 then 0 else 1)
+  | [ _; "--all"; path ] | [ _; path; "--all" ] -> exit (if Lang.Run.run_file ~all:true path = 0 then 0 else 1)
+  | _ ->
+    prerr_endline "usage: bicategorical-tt [--all] FILE.btt";
+    exit 2

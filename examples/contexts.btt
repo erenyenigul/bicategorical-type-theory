@@ -1,0 +1,20 @@
+-- Contexts and substitutions
+
+gen A : type
+gen B : type [A]
+
+let G = [A]
+let D = G.B                         -- extended context
+
+gen s, s' : D → G
+gen u : G → D
+
+#check D                          -- a context
+#check B[s]                       -- substituted type
+#check id(D) ; s = s              -- left unit
+#check s ; id(G) = s              -- right unit
+#check (u ; s) ; u = u ; (s ; u)  -- associativity
+#check B[s][u] = B[u ; s]         -- functoriality
+#check π(B)                       -- projection
+#check s ; π(A)                   -- to empty
+#check s ≠ s'                     -- distinct generators

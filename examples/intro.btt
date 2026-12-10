@@ -1,0 +1,16 @@
+let gamma = []
+
+gen A: type gamma
+gen B: type gamma.A
+
+gen C: type gamma.A.B
+gen D: type gamma.A.B
+
+gen t  : D → C
+gen t' : C → D
+
+gen alpha : t  ⇒ t
+gen beta  : t' ⇒ t'
+
+#check t ; t'
+#check (alpha ▷ t') • (t ◁ beta)

@@ -1,0 +1,22 @@
+-- Comprehension: terms become substitutions
+
+gen A : type
+gen S, T, U : type [A]
+
+let G = [A]
+
+gen f, f' : S → T
+gen g : T → U
+gen phi : f ⇒ f'
+
+#check G.S                           -- context extension
+#check π(S)                          -- projection
+
+#check ext(f)                        -- Γ.f
+#check ext(f) ; π(T) = π(S)          -- extend-con-Tm
+#check ext(id(S)) = id(G.S)          -- preserves identity
+#check ext(f ; g) = ext(f) ; ext(g)  -- preserves composition
+
+#check ext(phi)                      -- Γ.φ
+#check ext(phi) ▷ π(T) = id(π(S))    -- extend-con-Red
+#check ext(f) ≠ ext(f')              -- distinct terms

@@ -1,0 +1,16 @@
+gen C : type
+gen A : type
+gen B : type [A]
+
+let theta = [C]
+let delta = [A, B]
+
+gen alpha, beta : id(theta) ⇒ id(theta) -- nodes that are not connected to the boundary
+
+#check alpha • beta  = beta • alpha  -- interchange law
+#check alpha • alpha ≠ alpha       
+
+gen s, s' : theta → delta
+gen sigma : s ⇒ s'
+ 
+#check (alpha ▷ s) • sigma = sigma • (alpha ▷ s')

@@ -2,6 +2,7 @@ type type_error =
   | ContextMismatch of { location : string option }
   | SubstitutionMismatch of { location : string option }
   | SubstitutionReductionMismatch of { location : string option }
+  | TypeMismatch of { location : string option }
   | TermMismatch of { location : string option }
   | TermReductionMismatch of { location : string option }
   | UnboundName of string                 (* name not declared in the signature *)
@@ -21,6 +22,7 @@ let string_of_type_error error =
   | ContextMismatch { location } -> "Context mismatch" ^ at location
   | SubstitutionMismatch { location } -> "Substitution mismatch" ^ at location
   | SubstitutionReductionMismatch { location } -> "Substitution reduction mismatch" ^ at location
+  | TypeMismatch { location } -> "Type mismatch" ^ at location
   | TermMismatch { location } -> "Term mismatch" ^ at location
   | TermReductionMismatch { location } -> "Term reduction mismatch" ^ at location
   | UnboundName name -> "Unbound name " ^ name
