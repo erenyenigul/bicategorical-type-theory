@@ -1,5 +1,7 @@
 (lang dune 3.23)
 
+(using menhir 3.0)
+
 (name bicategorical-tt)
 (version 1d48665-dirty)
 
